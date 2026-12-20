@@ -1,0 +1,11 @@
+node_modules/
+dist/
+target/
+/gen/
+/.agents/
+/AGENTS.md
+*.log
+*.local
+.bench/
+*.tsbuildinfo
+.cargo-cache/
