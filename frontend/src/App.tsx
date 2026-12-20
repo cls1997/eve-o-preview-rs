@@ -1,3 +1,5 @@
+import { planAccountMerge, type Addition } from "./accountMerge";
+import { readable } from "./shortcut";
 import { ShortcutButton } from "./ShortcutButton";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -169,6 +171,34 @@ function Clients({ m }: { m: Model }) {
 }
 function Hotkeys({ m, global }: { m: Model; global: boolean }) {
 	const k = m.config.hotkeys;
+	const [conflict, setConflict] = useState<{
+		target: string;
+		choices: Map<string, string>;
+		choose: (key: string) => void;
+	}>();
+	function merge(
+		target: string,
+		addition: Addition,
+		key?: string,
+		previous?: string,
+	) {
+		void editShortcut((c) => {
+			setConflict(undefined);
+			const state = JSON.stringify(c.hotkeys);
+			if (previous && previous !== state)
+				throw new Error("快捷键配置已变化，请重新合并");
+			const plan = planAccountMerge(c.hotkeys, target, addition);
+			if (plan.choices.size > 1 && !key) {
+				setConflict({
+					target,
+					choices: plan.choices,
+					choose: (value) => merge(target, addition, value, state),
+				});
+				return false;
+			}
+			plan.apply(key);
+		});
+	}
 	const accounts = (fn: (list: typeof k.accounts) => void) =>
 		editShortcut((c) => fn(c.hotkeys.accounts));
 	const field = (type: "characters" | "global", id: string, name: string) => (
@@ -207,7 +237,7 @@ function Hotkeys({ m, global }: { m: Model; global: boolean }) {
 				<>
 					<h2>账号共用快捷键</h2>
 					<p>
-						同一账号的角色勾选到一组。按键直达唯一在线的角色，不参与轮换。修改后自动保存。
+						同一账号的角色勾选到一组。按键直达唯一在线的角色，不参与轮换。加入时将角色直达键转为共用键，移出时不恢复。合并后移除来源组。
 					</p>
 					{k.accounts.map((a) => (
 						<section className="panel mb-4" key={a.id}>
@@ -270,12 +300,13 @@ function Hotkeys({ m, global }: { m: Model; global: boolean }) {
 											)}
 											onChange={(e) => {
 												const checked = e.currentTarget.checked;
+												if (checked) return merge(a.id, { character: p.id });
 												void accounts((list) => {
 													const target = list.find((x) => x.id === a.id);
 													if (target)
-														target.members = checked
-															? [...target.members, p.id]
-															: target.members.filter((id) => id !== p.id);
+														target.members = target.members.filter(
+															(id) => id !== p.id,
+														);
 												});
 											}}
 										/>
@@ -283,6 +314,54 @@ function Hotkeys({ m, global }: { m: Model; global: boolean }) {
 									</label>
 								))}
 							</div>
+							{k.accounts.length > 1 && (
+								<select
+									aria-label={`合并到${a.name}`}
+									value=""
+									onChange={(e) =>
+										merge(a.id, { group: e.currentTarget.value })
+									}
+								>
+									<option value="" disabled>
+										选择要并入此组的账号组
+									</option>
+									{k.accounts
+										.filter((b) => b.id !== a.id)
+										.map((b) => (
+											<option key={b.id} value={b.id}>
+												{b.name}（{b.members.length} 人）
+											</option>
+										))}
+								</select>
+							)}
+							{conflict?.target === a.id && (
+								<div role="alert">
+									<p>快捷键冲突，请选择要保留的按键。其余相关按键将被清除。</p>
+									<div className="line flex-wrap">
+										{Array.from(conflict.choices, ([key, owner]) => (
+											<button
+												type="button"
+												key={key}
+												onClick={() => {
+													setConflict(undefined);
+													conflict.choose(key);
+												}}
+											>
+												保留 {readable(key)}（
+												{m.config.roster.characters.find((p) => p.id === owner)
+													?.name ?? owner}
+												）
+											</button>
+										))}
+										<button
+											type="button"
+											onClick={() => setConflict(undefined)}
+										>
+											取消
+										</button>
+									</div>
+								</div>
+							)}
 						</section>
 					))}
 					<button

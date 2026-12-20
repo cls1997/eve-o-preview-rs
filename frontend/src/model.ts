@@ -130,11 +130,11 @@ export async function refresh() {
 	)
 		useApp.setState({ model });
 }
-export async function edit(fn: (c: Config) => void) {
+export async function edit(fn: (c: Config) => unknown) {
 	const model = useApp.getState().model;
 	if (!model) return false;
 	const config = structuredClone(model.config);
-	fn(config);
+	if (fn(config) === false) return false;
 	try {
 		await invoke("save", { config, revision: model.revision });
 		report("");
@@ -243,7 +243,7 @@ export function restore(c: Config, profile: Profile) {
 
 // Read the latest revision only after the previous registration and refresh finish.
 let pendingShortcut = Promise.resolve();
-export function editShortcut(fn: (c: Config) => void) {
+export function editShortcut(fn: (c: Config) => unknown) {
 	const result = pendingShortcut.then(() => edit(fn));
 	pendingShortcut = result.then(() => {}, report);
 	return result;
