@@ -1,0 +1,187 @@
+.board {
+	height: 100vh;
+	display: flex;
+	flex-direction: column;
+	border: 1px solid #334558;
+	background: #0c1017;
+	overflow: hidden;
+}
+.board > .line {
+	padding: 6px 10px;
+	background: #141f2c;
+	gap: 5px;
+}
+.board strong {
+	cursor: move;
+	user-select: none;
+	color: var(--accent);
+	white-space: nowrap;
+}
+.board button,
+.metrics button {
+	font-size: 12px;
+	padding: 4px 7px;
+}
+.gridScroll {
+	overflow: auto;
+	max-width: 100%;
+}
+.metrics {
+	width: 100%;
+	font-size: 13px;
+	border-collapse: collapse;
+	font-variant-numeric: tabular-nums;
+	text-align: left;
+}
+.metrics td,
+.metrics th {
+	padding: 7px 10px;
+	border-bottom: 1px solid var(--border);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.metrics th {
+	position: sticky;
+	top: 0;
+	background: #141f2c;
+	color: var(--muted);
+	font-weight: 500;
+}
+.metrics .current {
+	background: #123632;
+}
+.metrics button {
+	border: 0;
+	background: transparent;
+	padding: 1px 0;
+	color: inherit;
+}
+.metrics .current button,
+.normal {
+	color: var(--accent);
+}
+.metric progress {
+	accent-color: currentColor;
+	width: 48%;
+	height: 10px;
+	margin-right: 7px;
+}
+.info {
+	color: #76bbff;
+}
+.warning {
+	color: #ffcd70;
+}
+.critical {
+	color: #ff797e;
+}
+.hint {
+	padding: 18px;
+	color: var(--muted);
+}
+.monitorForm {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px;
+	align-items: center;
+	padding: 14px;
+}
+.monitorForm label {
+	color: var(--muted);
+	font-size: 13px;
+	flex-wrap: wrap;
+}
+.monitorForm input[type="number"] {
+	width: 100px;
+}
+.monitorForm pre,
+.diag {
+	max-height: 190px;
+	overflow: auto;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	width: 100%;
+	font-size: 12px;
+	color: #b6c6d9;
+}
+.monitorForm details {
+	width: 100%;
+}
+.monitorForm summary {
+	cursor: pointer;
+}
+.monitorForm img {
+	max-width: 100%;
+	max-height: 150px;
+	object-fit: contain;
+}
+.monitorForm small {
+	overflow-wrap: anywhere;
+}
+.circleEditor {
+	width: 100%;
+	display: grid;
+	gap: 10px;
+	padding: 12px;
+	background: #121c26;
+	border-radius: 8px;
+}
+.circleEditor svg {
+	width: min(100%, 580px);
+	max-height: 300px;
+	touch-action: none;
+	image-rendering: pixelated;
+}
+.circleEditor g {
+	cursor: move;
+}
+.circleEditor label {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+.circleEditor input[type="number"] {
+	width: 76px;
+}
+.monitorForm .circleEditor button {
+	padding: 4px 8px;
+}
+.roiDialog {
+	margin: auto;
+	padding: 20px;
+	width: 95vw;
+	max-height: 94vh;
+	overflow: auto;
+	color: inherit;
+	background: #101722;
+	border: 1px solid var(--border);
+	border-radius: 12px;
+}
+.roiDialog::backdrop {
+	background: #000a;
+}
+
+.scopeGrid {
+	display: grid;
+	width: 100%;
+	gap: 6px;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+}
+.scopeRow {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 9px 12px;
+	background: #121c26;
+	border-radius: 6px;
+	flex-wrap: wrap;
+	overflow-wrap: anywhere;
+}
+.scopeRow b {
+	color: var(--accent);
+}
+.scopeRow label:has(input[type="checkbox"]) {
+	white-space: nowrap;
+}

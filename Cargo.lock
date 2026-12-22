@@ -874,9 +874,11 @@ dependencies = [
 
 [[package]]
 name = "eve-o-preview-rs"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "base64 0.21.7",
  "parking_lot",
+ "png",
  "serde",
  "serde_json",
  "tauri",
@@ -885,6 +887,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
  "toml",
  "tracing",
  "tracing-subscriber",
@@ -3505,6 +3508,7 @@ dependencies = [
  "libc",
  "mio",
  "pin-project-lite",
+ "signal-hook-registry",
  "socket2",
  "windows-sys 0.61.2",
 ]

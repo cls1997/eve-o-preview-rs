@@ -14,25 +14,14 @@ pub fn status(state: tauri::State<State>) -> serde_json::Value {
 pub fn view(window: WebviewWindow, state: tauri::State<State>) -> Option<View> {
     state.data.lock().views.get(window.label()).cloned()
 }
-// Keep the per-source reservation until the capture thread has stopped on every exit.
-struct SnapshotGuard<'a>(&'a State, &'a str);
-impl Drop for SnapshotGuard<'_> {
-    fn drop(&mut self) {
-        self.0.data.lock().captures.remove(self.1);
-    }
-}
 pub fn snapshot(
     state: &State,
     source: &str,
     pilot: &str,
     timeout: std::time::Duration,
 ) -> Result<Vec<u8>, String> {
-    use crate::{
-        pipeline::Slot,
-        platform::{Desktop, WindowCapturer},
-    };
     let (client, fps) = {
-        let mut m = state.data.lock();
+        let m = state.data.lock();
         if m.paused {
             return Err("请先恢复捕获".into());
         }
@@ -42,16 +31,10 @@ pub fn snapshot(
             .find(|c| c.source.id == source && c.id == pilot && !c.conflict && !c.source.minimized)
             .ok_or("客户端离线、最小化或绑定冲突")?
             .clone();
-        if m.captures.contains_key(source) {
-            return Err("正在获取快照".into());
-        }
-        m.captures.insert(source.into(), "WGC 快照".into());
         (c, m.config.settings.preview.fps)
     };
-    let _guard = SnapshotGuard(state, source);
-    let slot = Slot::default();
     let start = Instant::now();
-    let capture = Desktop::start(&client.source, slot.clone(), fps)?;
+    let capture = crate::detector::capture::Lease::acquire(state, &client.source, fps)?;
     loop {
         if start.elapsed() >= timeout {
             return Err("获取快照超时".into());
@@ -68,7 +51,7 @@ pub fn snapshot(
                 return Err("窗口已变化或快照已取消".into());
             }
         }
-        let frame = slot.read().clone();
+        let frame = capture.slot.read().clone().filter(|f| f.at >= start);
         if let Some(f) = frame {
             drop(capture);
             if (f.width, f.height) != (client.source.width, client.source.height) {
@@ -106,6 +89,8 @@ pub async fn save(
     config: Config,
     revision: u64,
 ) -> Result<(), String> {
+    let mut config = config;
+    state.monitor.lock().normalize(&mut config);
     config.validate().map_err(|e| e.to_string())?;
     let s = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {

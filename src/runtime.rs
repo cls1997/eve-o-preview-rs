@@ -44,6 +44,10 @@ impl Model {
     }
     pub fn action(&mut self, action: &str) {
         match action {
+            "dashboard" => {
+                self.config.dashboard.visible = !self.config.dashboard.visible;
+                self.changed()
+            }
             "toggle" => self.hidden = !self.hidden,
             "pause" => self.paused = !self.paused,
             "lock" => {
@@ -56,6 +60,8 @@ impl Model {
 }
 pub struct Shared {
     pub data: Mutex<Model>,
+    pub pool: crate::detector::capture::Pool,
+    pub monitor: Mutex<crate::detector::Monitor>,
     pub store: Store,
     pub stop: AtomicBool,
     pub editing: Mutex<()>,
@@ -76,6 +82,8 @@ impl Shared {
         }
         Arc::new(Self {
             data: Mutex::new(model),
+            pool: Default::default(),
+            monitor: Default::default(),
             store,
             stop: AtomicBool::new(false),
             editing: Mutex::new(()),
@@ -105,7 +113,7 @@ impl Shared {
         let account_id;
         let (list, active, cmd) = {
             let mut m = self.data.lock();
-            if matches!(id, "toggle" | "pause" | "lock") {
+            if matches!(id, "dashboard" | "toggle" | "pause" | "lock") {
                 m.action(id);
                 return;
             }
@@ -164,6 +172,12 @@ pub fn run(app: AppHandle, state: State) {
                 m.changed()
             }
             poll = Some(Instant::now());
+        }
+        if let Err(e) = crate::detector::window::sync(&app, &state, &monitors) {
+            let mut m = state.data.lock();
+            m.error = e.to_string();
+            m.config.dashboard.visible = false;
+            m.changed();
         }
         let (fg, ours) = Desktop::foreground();
         let (views, clients, menus) = {

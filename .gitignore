@@ -9,3 +9,6 @@ target/
 .bench/
 *.tsbuildinfo
 .cargo-cache/
+
+.venv/
+__pycache__/

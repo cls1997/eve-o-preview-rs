@@ -1,17 +1,17 @@
-# EVE-O Preview RS v0.1.0 架构设计
+# EVE-O Preview RS v0.2.0 架构设计
 
-Rust 主程序和 Tauri 配置位于仓库根目录，React 控制面板和浮窗界面位于 `frontend/`。全局预览及独立 ROI 浮窗均使用 DWM。WGC 仅按需提供快照。
+Rust 主程序和 Tauri 配置位于仓库根目录，React 控制面板和浮窗界面位于 `frontend/`。全局预览及独立 ROI 浮窗均使用 DWM。WGC 按需提供快照与检测像素。
 
 ## 职责与数据流
 
 ```text
 EVE 客户区 → DWM ┬─ 全客户区 → 全局预览
                   └─ rcSource → ROI 独立浮窗
-框选器请求 → Rust 校验角色与窗口 → WGC 单帧 → 释放会话 → 二进制快照
-未来检测器 → 按需共享同一源的 WGC 像素流（阶段二规划）
+框选器请求 → Rust 校验角色与窗口 → WGC 新帧 → 释放快照引用 → 二进制快照
+共享 WGC → ROI 裁切 → Binding 门控与队列 → Detector → 指标状态 → Dashboard
 ```
 
-Tauri v2 承载 React、TypeScript、Zustand、Tailwind CSS 和 shadcn/ui。Rust 使用独立管理线程和 Tauri 异步运行时管理后台任务，thiserror 区分错误，tracing 记录诊断信息。系统操作集中在平台适配层。Windows 使用 windows 和 windows-capture，WGC 直接请求 RGBA8，Rust 依据行跨度复制原始快照，不引入额外图像库。macOS 未来可接入 ScreenCaptureKit 和 Accessibility，当前不引入其运行时。
+Tauri v2 承载 React、TypeScript、Zustand、Tailwind CSS 和 shadcn/ui。Rust 使用独立管理线程和 Tauri 异步运行时管理后台任务，thiserror 区分错误，tracing 记录诊断信息。系统操作集中在平台适配层。Windows 使用 windows 和 windows-capture，WGC 直接请求 RGBA8，Rust 依据行跨度复制原始快照，仅送检时编码 PNG。macOS 未来可接入 ScreenCaptureKit 和 Accessibility，当前不引入其运行时。
 
 | 接口 | 职责与生命周期 |
 | --- | --- |
@@ -23,19 +23,20 @@ Tauri v2 承载 React、TypeScript、Zustand、Tailwind CSS 和 shadcn/ui。Rust
 ## 预览路径与资源管理
 
 - **DWM 显示**。每个可见浮窗注册一张客户区缩略图。全局预览按整个客户区推导外框比例。按边框物理宽度同步裁去目标边缘和相应源像素（取最近整像素），不将完整画面挤入内框。默认行距至少为最高预览高度加 8，保留已有布局坐标，ROI 用 DWM_TNP_RECTSOURCE 指定半开区间。源矩形改变时即使目标尺寸不变也更新。预览宽度按逻辑像素换算，ROI 目标尺寸为源像素乘倍率。隐藏、暂停、换源或销毁时释放缩略图。刷新由系统控制，失败报告错误，不自动切换为持续捕获。
-- **WGC 快照**。主面板获取或刷新时验证角色、窗口及最小化状态。同源请求在途时拒绝重复启动。工作线程取第一张可用原始帧，停掉捕获后返回二进制数据。启动失败、等待超时（4 秒）、暂停、窗口变化或退出均清理请求。浮窗不请求帧。
-- **兼容性**。旧 preview.backend（包括 wgc）读取时忽略，保存时移除。preview.fps 只控制 WGC 回调采样，与 DWM 无关。未来检测器按需读取像素时应与快照共享同源会话，最后一个消费者离开后释放。阶段一不含检测器。
+- **WGC 快照**。主面板获取或刷新时验证角色、窗口及最小化状态。同源请求共享捕获会话。工作线程取请求后的新帧，释放本次引用后返回二进制数据。启动失败、等待超时（4 秒）、暂停、窗口变化或退出均清理请求。浮窗不请求帧。
+- **兼容性**。旧 preview.backend（包括 wgc）读取时忽略，保存时移除。preview.fps 只控制 WGC 回调采样，与 DWM 无关。检测与快照共享同源会话，最后一个消费者离开后释放。
 
 ### Tauri 接口边界
 
-| 操作 | 计划中的命令 |
+| 操作 | Tauri 命令 |
 | --- | --- |
-| 角色与切窗 | `list_clients`、`activate_client`、`cycle_client` |
-| WGC 画面 | `frame`（仅主面板单帧） |
-| ROI 模板 | `save_roi_template`、`apply_roi_template` |
-| 布局和设置 | `update_overlay_layout`、`update_hotkeys`、`get_config`、`save_config` |
+| 角色与切窗 | `status`、`bind`、`action` |
+| WGC 快照 | `frame`（仅主面板单帧） |
+| ROI 模板、布局和设置 | `save`、`view`、`overlay_action` |
+| 快捷键录入 | `record_shortcut`、`stop_recording` |
+| 监控与调试 | `monitor`（status、pause、restart、test、debug） |
 
-当前版本以 status、view、frame、save、action、bind、overlay_action 和 dismiss 命令实现上述操作。主面板每 700 ms 读取状态，浮窗约每 200 ms 更新元数据，edit-roi 事件负责跳转到编辑器。前端传递内部 ID，后端验证映射是否仍有效。DWM 宿主直接由系统合成，不调用像素拉取接口。
+监控界面每 400 ms 读取指标和进程摘要。仅单帧调试时通过 debug 按关联读取最近一次测试图片。主面板每 700 ms 读取状态，浮窗约每 200 ms 更新元数据，edit-roi 事件负责跳转到编辑器。前端传递内部 ID，后端验证映射是否仍有效。DWM 宿主直接由系统合成，不调用像素拉取接口。
 
 ## 角色与焦点
 
@@ -58,7 +59,7 @@ top  = floor(y × H)       bottom = ceil((y + h) × H)
 
 ## 配置持久化
 
-在 Windows 已知文件夹「文档」下的 `EVE-O Preview RS` 目录中用 **serde + TOML** 保存七份用户配置。以下是格式示例，角色名、快捷键和坐标仅用于演示。首次启动不创建示例角色或注册示例热键。
+在 Windows 已知文件夹「文档」下的 `EVE-O Preview RS` 目录中用 **serde + TOML** 保存十份用户配置。以下是格式示例，角色名、快捷键和坐标仅用于演示。首次启动不创建示例角色或注册示例热键。
 
 ### settings.toml
 
@@ -228,3 +229,69 @@ current 指上次保存或加载的方案。工作布局单独保存，修改后
 ### 快捷键录入
 
 主窗口按需创建录入通道。普通按键从聚焦页面的键盘事件组合，本应用已注册的按键由全局回调通过通道回填，录入期间不执行切窗等操作。失焦、关闭面板或结束录入时释放通道。录入或清除按键立即提交，按顺序读取最新配置并校验冲突。注册失败时保持原绑定，成功后按既有防抖机制写入 TOML。系统保留或被其他程序拦截的按键可能无法捕获。
+
+## 通用监控
+
+检测器以独立进程注册，启动时通过[协议 v1](detector-protocol.md)声明参数与指标。每个关联按角色 ID、ROI 实例 ID 和检测器 ID 选择输入和处理程序。指标按关联 ID 与指标 ID 隔离。每个进程串行消费各关联的最新任务。16×16 灰度采样与上次送检样本计算均方误差，阈值为零时不跳过。默认每 500 毫秒采样，静默心跳 10 秒。调试图片仅暂存于内存。
+
+面板独立于预览布局。列由检测器 ID、指标 ID、别名组合，重复列追加关联 ID。全局暂停捕获也会暂停检测，面板暂停只影响检测。已有七份配置无需迁移，缺少以下文件时自动使用空注册表、空关联和隐藏面板。
+
+### detectors.toml
+
+```toml
+schema_version = 1
+[[detectors]]
+id = "mock"
+name = "Mock Detector"
+command = "uv"
+args = ["run", "main.py"]
+working_directory = "D:/detectors/mock"
+timeout_ms = 2000
+enabled = false
+```
+
+### bindings.toml
+
+```toml
+schema_version = 1
+[[plans]]
+id = "plan-001"
+name = "测试方案"
+detector_id = "mock"
+interval_ms = 500
+debounce_count = 3
+gate = 4.0
+heartbeat_ms = 10000
+[plans.params]
+mode = "fixed"
+ratio = 60.0
+
+[[bindings]]
+id = "binding-001"
+plan_id = "plan-001"
+overrides = ["p:ratio"]
+character_id = "pilot-a"
+roi_id = "cargo-a"
+detector_id = "mock"
+enabled = true
+interval_ms = 500
+debounce_count = 3
+gate = 4.0
+heartbeat_ms = 10000
+[bindings.params]
+mode = "fixed"
+ratio = 80.5
+```
+
+同一检测器的多个关联可引用一个共享检测方案。加载和保存时，Rust 按 plan_id 解析方案，将生效值写入各关联。overrides 中的字段保留本地值，参数键使用 p: 前缀。退出或删除方案保留生效值。旧关联缺少 plan_id 时保持独立。Rust 在调度和保存时按在线检测器声明过滤 local、calibration 与 circles 字段，移除 shared 和 local 的覆盖标记。overridable 的覆盖标记由继承开关决定，与数值是否相等无关。ROI、浮窗、列别名和启停状态独立保存。
+
+### dashboard.toml
+
+```toml
+schema_version = 1
+visible = false
+locked = false
+geometry = [80, 100, 560, 240]
+order = ["pilot-a"]
+columns = []
+```

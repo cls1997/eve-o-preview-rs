@@ -13,7 +13,15 @@ import {
 	scales,
 	useApp,
 } from "./model";
+import { Plans } from "./Plans";
+import { Links } from "./Registry";
+import { useMonitor, type Binding } from "./monitor";
 export default function Editor({ m }: { m: Model }) {
+	const [batch, setBatch] = useState(false);
+	const request = useApp((s) => s.createRoi);
+	useEffect(() => {
+		if (request) setBatch(false);
+	}, [request]);
 	const pilot = useApp((s) => s.pilot);
 	const chars = m.config.roster.characters;
 	const selected = chars.find((c) => c.id === pilot) ?? chars[0];
@@ -22,21 +30,41 @@ export default function Editor({ m }: { m: Model }) {
 	return (
 		<>
 			<div className="line sub">
-				<label>
-					当前角色
-					<select
-						value={selected.id}
-						onChange={(e) => useApp.setState({ pilot: e.target.value })}
-					>
-						{chars.map((c) => (
-							<option value={c.id} key={c.id}>
-								{c.name}
-							</option>
-						))}
-					</select>
-				</label>
+				<button
+					type="button"
+					className={!batch ? "primary" : ""}
+					onClick={() => setBatch(false)}
+				>
+					角色 ROI
+				</button>
+				<button
+					type="button"
+					className={batch ? "primary" : ""}
+					onClick={() => setBatch(true)}
+				>
+					检测方案与批量修改
+				</button>
+				{!batch && (
+					<label>
+						当前角色
+						<select
+							value={selected.id}
+							onChange={(e) => useApp.setState({ pilot: e.target.value })}
+						>
+							{chars.map((c) => (
+								<option value={c.id} key={c.id}>
+									{c.name}
+								</option>
+							))}
+						</select>
+					</label>
+				)}
 			</div>
-			<Workspace key={selected.id} m={m} c={selected} />
+			{batch ? (
+				<Plans m={m} />
+			) : (
+				<Workspace key={selected.id} m={m} c={selected} />
+			)}
 		</>
 	);
 }
@@ -49,6 +77,31 @@ function Workspace({ m, c }: { m: Model; c: Character }) {
 		[zoom, setZoom] = useState(1),
 		[name, setName] = useState(""),
 		[id, setId] = useState("");
+	const status = useMonitor();
+	const request = useApp((s) => s.createRoi);
+	const createButton = useRef<HTMLButtonElement>(null);
+	useEffect(() => {
+		if (
+			request &&
+			useApp.getState().createRoi === request &&
+			!busy &&
+			useApp.getState().pilot === c.id
+		) {
+			useApp.setState({ createRoi: undefined });
+			createButton.current?.click();
+		}
+	}, [request, busy, c.id]);
+	function cloneLink(b: Binding) {
+		const copy = structuredClone(b);
+		const desc = status.health[b.detector_id]?.description;
+		if (desc?.calibration) delete copy.params[desc.calibration];
+		for (const f of desc?.parameters ?? [])
+			if (f.editor === "circles") delete copy.params[f.id];
+		return copy;
+	}
+	const dialog = useRef<HTMLDialogElement>(null);
+	const error = useApp((s) => s.message);
+	const [copyFrom, copy] = useState("");
 	const [targets, setTargets] = useState<string[]>([]);
 	const canvas = useRef<HTMLCanvasElement>(null),
 		crop = useRef<HTMLCanvasElement>(null);
@@ -64,6 +117,11 @@ function Workspace({ m, c }: { m: Model; c: Character }) {
 		height = image?.height || 1;
 	const px = rect ? pixels(rect, width, height) : undefined;
 	function choose(r?: Roi, template = false) {
+		dialog.current?.showModal();
+		setImage(undefined);
+		setZoom(1);
+		if (source && !m.paused) void snap();
+		copy(template ? r?.id || "" : "");
 		setId(template ? "" : r?.id || "");
 		setName(r?.name || "");
 		setRect(r?.rect);
@@ -156,225 +214,311 @@ function Workspace({ m, c }: { m: Model; c: Character }) {
 				if (existing) {
 					existing.rect = rect;
 					existing.name = next.name;
-				} else list?.push(next);
+				} else {
+					list?.push(next);
+					if (copyFrom)
+						for (const b of conf.links.bindings.filter(
+							(b) => b.character_id === c.id && b.roi_id === copyFrom,
+						))
+							conf.links.bindings.push({
+								...cloneLink(b),
+								id: uid(),
+								roi_id: next.id,
+							});
+				}
 			})
 		) {
-			if (!template) setId(next.id);
+			if (!template) dialog.current?.close();
 		}
 	}
 	return (
 		<>
-			<div className="line tools">
-				<button
-					type="button"
-					className="primary"
-					disabled={!source || busy || m.paused}
-					onClick={snap}
-				>
-					{busy ? "抓取中…" : image ? "刷新快照" : "获取快照"}
-				</button>
-				<button type="button" onClick={() => choose()}>
-					新建选区
-				</button>
-				<label>
-					缩放
-					<input
-						type="range"
-						min="1"
-						max="5"
-						step=".25"
-						value={zoom}
-						onChange={(e) => setZoom(Number(e.target.value))}
-					/>
-					{zoom}×
-				</label>
-			</div>
-			{image ? (
-				<div
-					className="stage"
-					role="application"
-					// biome-ignore lint/a11y/noNoninteractiveTabindex: 编辑器需要接收方向键。
-					tabIndex={0}
-					aria-label="框选区域"
-					onWheel={(e) => {
-						if (e.ctrlKey)
-							setZoom((z) =>
-								Math.max(1, Math.min(5, z - Math.sign(e.deltaY) * 0.25)),
-							);
-					}}
-					onPointerDown={(e) => {
-						e.preventDefault();
-						const el = e.currentTarget;
-						el.focus();
-						el.setPointerCapture(e.pointerId);
-						drag.current = {
-							x: e.clientX,
-							y: e.clientY,
-							mode:
-								e.shiftKey || e.button === 1
-									? "pan"
-									: (e.target as HTMLElement).dataset.mode || "new",
-							rect,
-							left: el.scrollLeft,
-							top: el.scrollTop,
-						};
-					}}
-					onPointerMove={move}
-					onPointerUp={() => {
-						drag.current = null;
-					}}
-					onPointerCancel={() => {
-						drag.current = null;
-					}}
-					onKeyDown={(e) => {
-						if (!px || !e.key.startsWith("Arrow")) return;
-						e.preventDefault();
-						const x =
-							px.x +
-							Number(e.key === "ArrowRight") -
-							Number(e.key === "ArrowLeft");
-						const y =
-							px.y +
-							Number(e.key === "ArrowDown") -
-							Number(e.key === "ArrowUp");
-						setRect(
-							normalized(
-								Math.min(width - px.w, x),
-								Math.min(height - px.h, y),
-								px.w,
-								px.h,
-								width,
-								height,
-							),
-						);
-					}}
-				>
-					<div style={{ width: `${zoom * 100}%`, position: "relative" }}>
-						<canvas width={width} height={height} ref={canvas} />
-						{rect && (
-							<div
-								className="selection"
-								data-mode="move"
-								style={{
-									left: `${rect.x * 100}%`,
-									top: `${rect.y * 100}%`,
-									width: `${rect.w * 100}%`,
-									height: `${rect.h * 100}%`,
-								}}
-							>
-								<i data-mode="size" />
-							</div>
-						)}
-					</div>
+			<button
+				type="button"
+				className="primary"
+				disabled={busy}
+				ref={createButton}
+				onClick={() => choose()}
+			>
+				＋ 新建 ROI
+			</button>
+			<dialog className="roiDialog" ref={dialog} aria-label="ROI 框选">
+				<div className="line tools">
+					<strong className="grow">
+						{id ? "编辑" : "新建"} ROI · {c.name}
+					</strong>
+					<button type="button" onClick={() => dialog.current?.close()}>
+						关闭
+					</button>
 				</div>
-			) : (
-				<div className="empty compact">
-					{source
-						? "获取原始快照后，拖拽框选感兴趣的区域。"
-						: "角色离线或绑定冲突，仍可管理已保存的 ROI。"}
-				</div>
-			)}
-			<small>
-				拖动选区移动 · 右下角调整大小 · 方向键微调 · Shift + 拖动平移
-			</small>
-			{rect && (
-				<div className="panel inset">
-					<div className="line">
+				{error && <p className="warning">{error}</p>}
+				<div className="line tools">
+					<button
+						type="button"
+						className="primary"
+						disabled={!source || busy || m.paused}
+						onClick={snap}
+					>
+						{busy ? "抓取中…" : image ? "刷新快照" : "获取快照"}
+					</button>
+
+					<label>
+						缩放
 						<input
-							aria-label="ROI 名称"
-							value={name}
-							placeholder="选区名称"
-							onChange={(e) => setName(e.target.value)}
+							type="range"
+							min="1"
+							max="5"
+							step=".25"
+							value={zoom}
+							onChange={(e) => setZoom(Number(e.target.value))}
 						/>
-						<button
-							type="button"
-							className="primary"
-							disabled={!name.trim()}
-							onClick={() => save(false)}
-						>
-							{id ? "更新选区" : "创建浮窗"}
-						</button>
-						<button
-							type="button"
-							disabled={!name.trim()}
-							onClick={() => save(true)}
-						>
-							另存为模板
-						</button>
-					</div>
-					<small className="mono">
-						{image && px ? `${px.w} × ${px.h} px　` : ""}
-						{Object.entries(rect)
-							.map(([k, v]) => `${k} ${v.toFixed(5)}`)
-							.join("　")}
-					</small>
-					{image && <canvas className="crop" ref={crop} />}
+						{zoom}×
+					</label>
 				</div>
-			)}
-			<h2>独立浮窗 · {c.rois.length}</h2>
+				{image ? (
+					<div
+						className="stage"
+						role="application"
+						// biome-ignore lint/a11y/noNoninteractiveTabindex: 编辑器需要接收方向键。
+						tabIndex={0}
+						aria-label="框选区域"
+						onWheel={(e) => {
+							if (e.ctrlKey)
+								setZoom((z) =>
+									Math.max(1, Math.min(5, z - Math.sign(e.deltaY) * 0.25)),
+								);
+						}}
+						onPointerDown={(e) => {
+							e.preventDefault();
+							const el = e.currentTarget;
+							el.focus();
+							el.setPointerCapture(e.pointerId);
+							drag.current = {
+								x: e.clientX,
+								y: e.clientY,
+								mode:
+									e.shiftKey || e.button === 1
+										? "pan"
+										: (e.target as HTMLElement).dataset.mode || "new",
+								rect,
+								left: el.scrollLeft,
+								top: el.scrollTop,
+							};
+						}}
+						onPointerMove={move}
+						onPointerUp={() => {
+							drag.current = null;
+						}}
+						onPointerCancel={() => {
+							drag.current = null;
+						}}
+						onKeyDown={(e) => {
+							if (!px || !e.key.startsWith("Arrow")) return;
+							e.preventDefault();
+							const x =
+								px.x +
+								Number(e.key === "ArrowRight") -
+								Number(e.key === "ArrowLeft");
+							const y =
+								px.y +
+								Number(e.key === "ArrowDown") -
+								Number(e.key === "ArrowUp");
+							setRect(
+								normalized(
+									Math.min(width - px.w, x),
+									Math.min(height - px.h, y),
+									px.w,
+									px.h,
+									width,
+									height,
+								),
+							);
+						}}
+					>
+						<div style={{ width: `${zoom * 100}%`, position: "relative" }}>
+							<canvas width={width} height={height} ref={canvas} />
+							{rect && (
+								<div
+									className="selection"
+									data-mode="move"
+									style={{
+										left: `${rect.x * 100}%`,
+										top: `${rect.y * 100}%`,
+										width: `${rect.w * 100}%`,
+										height: `${rect.h * 100}%`,
+									}}
+								>
+									<i data-mode="size" />
+								</div>
+							)}
+						</div>
+					</div>
+				) : (
+					<div className="empty compact">
+						{source
+							? "获取原始快照后，拖拽框选感兴趣的区域。"
+							: "角色离线或绑定冲突，仍可管理已保存的 ROI。"}
+					</div>
+				)}
+				<small>
+					拖动选区移动 · 右下角调整大小 · 方向键微调 · Shift + 拖动平移
+				</small>
+				{rect && (
+					<div className="panel inset">
+						<div className="line">
+							<input
+								aria-label="ROI 名称"
+								value={name}
+								placeholder="选区名称"
+								onChange={(e) => setName(e.target.value)}
+							/>
+							<button
+								type="button"
+								className="primary"
+								disabled={!name.trim()}
+								onClick={() => save(false)}
+							>
+								{id ? "更新选区" : "创建浮窗"}
+							</button>
+							<button
+								type="button"
+								disabled={!name.trim()}
+								onClick={() => save(true)}
+							>
+								另存为模板
+							</button>
+						</div>
+						<small className="mono">
+							{image && px ? `${px.w} × ${px.h} px　` : ""}
+							{Object.entries(rect)
+								.map(([k, v]) => `${k} ${v.toFixed(5)}`)
+								.join("　")}
+						</small>
+						{image && <canvas className="crop" ref={crop} />}
+					</div>
+				)}
+			</dialog>
+			<h2>ROI 与检测器 · {c.rois.length}</h2>
 			<div className="panel">
 				{c.rois.map((r) => (
-					<div className="line setting" key={r.id}>
-						<label className="grow">
-							<input
-								type="checkbox"
-								checked={r.enabled}
-								onChange={() =>
+					<div key={r.id}>
+						<div className="line setting">
+							<label className="grow">
+								<input
+									type="checkbox"
+									checked={r.enabled}
+									onChange={() =>
+										edit((conf) => {
+											const a = conf.roster.characters
+												.find((p) => p.id === c.id)
+												?.rois.find((a) => a.id === r.id);
+											if (a) a.enabled = !a.enabled;
+										})
+									}
+								/>
+								{r.name}
+							</label>
+							<select
+								aria-label="缩放倍率"
+								value={r.scale}
+								onChange={(e) =>
 									edit((conf) => {
 										const a = conf.roster.characters
 											.find((p) => p.id === c.id)
 											?.rois.find((a) => a.id === r.id);
-										if (a) a.enabled = !a.enabled;
+										if (a) a.scale = Number(e.target.value);
 									})
 								}
-							/>
-							{r.name}
-						</label>
-						<select
-							aria-label="缩放倍率"
-							value={r.scale}
-							onChange={(e) =>
-								edit((conf) => {
-									const a = conf.roster.characters
-										.find((p) => p.id === c.id)
-										?.rois.find((a) => a.id === r.id);
-									if (a) a.scale = Number(e.target.value);
-								})
-							}
-						>
-							{scales.map((x) => (
-								<option value={x} key={x}>
-									{x}×
-								</option>
-							))}
-						</select>
-						<button type="button" onClick={() => choose(r)}>
-							编辑
-						</button>
-						<button type="button" onClick={() => choose(r, true)}>
-							复制
-						</button>
-						<button
-							type="button"
-							onClick={() => {
-								if (window.confirm("删除此浮窗？")) {
-									void edit((conf) => {
-										const p = conf.roster.characters.find((a) => a.id === c.id);
-										if (p) p.rois = p.rois.filter((a) => a.id !== r.id);
-										conf.layouts.overlays = conf.layouts.overlays.filter(
-											(a) => a.character_id !== c.id || a.roi_id !== r.id,
+							>
+								{scales.map((x) => (
+									<option value={x} key={x}>
+										{x}×
+									</option>
+								))}
+							</select>
+							<button type="button" onClick={() => choose(r)}>
+								编辑
+							</button>
+							<button
+								type="button"
+								onClick={() => {
+									choose(r, true);
+									if (!confirm("同时复制检测器关联？取消则仅复制区域。"))
+										copy("");
+								}}
+							>
+								复制
+							</button>
+							<button
+								type="button"
+								onClick={() => {
+									if (window.confirm("删除此 ROI 及其所有检测器关联？")) {
+										void edit((conf) => {
+											const p = conf.roster.characters.find(
+												(a) => a.id === c.id,
+											);
+											conf.links.bindings = conf.links.bindings.filter(
+												(b) => b.character_id !== c.id || b.roi_id !== r.id,
+											);
+											if (p) p.rois = p.rois.filter((a) => a.id !== r.id);
+											conf.layouts.overlays = conf.layouts.overlays.filter(
+												(a) => a.character_id !== c.id || a.roi_id !== r.id,
+											);
+										});
+									}
+								}}
+							>
+								删除
+							</button>
+						</div>
+						{m.config.roster.characters.length > 1 && (
+							<div className="line tools">
+								<select
+									aria-label="复制到其他角色"
+									value=""
+									onChange={(e) => {
+										const target = e.target.value;
+										const withLinks = confirm(
+											"同时复制到目标角色的检测器关联？取消则仅复制区域。",
 										);
-									});
-									if (id === r.id) choose();
-								}
-							}}
-						>
-							删除
-						</button>
+										void edit((conf) => {
+											const p = conf.roster.characters.find(
+												(x) => x.id === target,
+											);
+											if (!p) return;
+											const id = uid();
+											p.rois.push({ ...structuredClone(r), id });
+											if (withLinks)
+												for (const b of conf.links.bindings.filter(
+													(b) => b.character_id === c.id && b.roi_id === r.id,
+												))
+													conf.links.bindings.push({
+														...cloneLink(b),
+														id: uid(),
+														character_id: target,
+														roi_id: id,
+													});
+										});
+									}}
+								>
+									<option disabled value="">
+										复制到其他角色…
+									</option>
+									{m.config.roster.characters
+										.filter((x) => x.id !== c.id)
+										.map((x) => (
+											<option key={x.id} value={x.id}>
+												{x.name}
+											</option>
+										))}
+								</select>
+							</div>
+						)}
+						<Links m={m} pilot={c.id} roi={r.id} s={status} />
 					</div>
 				))}
 			</div>
-			<h2>共享模板</h2>
+			<h2>区域模板 · 仅复制坐标和浮窗设置</h2>
 			<div className="line tools">
 				应用到
 				{m.config.roster.characters.map((p) => (

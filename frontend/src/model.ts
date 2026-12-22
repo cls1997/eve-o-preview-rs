@@ -70,7 +70,7 @@ export type Profile = {
 	locked: boolean;
 	entries: { layout: Layout; enabled: boolean; scale: number }[];
 };
-export type Config = {
+export type Config = import("./monitor").MonitorConfig & {
 	rotation: { groups: Group[] };
 	profiles: { current: string; profiles: Profile[] };
 	settings: Settings;
@@ -118,6 +118,7 @@ export const useApp = create<{
 	message: string;
 	page: number;
 	pilot: string;
+	createRoi?: string;
 }>(() => ({ message: "", page: 0, pilot: "" }));
 export const report = (e: unknown) => useApp.setState({ message: String(e) });
 export async function refresh() {

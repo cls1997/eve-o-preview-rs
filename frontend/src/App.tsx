@@ -44,6 +44,8 @@ import {
 } from "./model";
 import Editor from "./Editor";
 import { Button } from "./components/ui/button";
+import { Registry } from "./Registry";
+import { DashboardSettings } from "./Dashboard";
 const nav = [
 	{ name: "客户端", icon: Monitor },
 	{ name: "ROI 设置", icon: Scan },
@@ -53,6 +55,8 @@ const nav = [
 	{ name: "布局方案", icon: Layers },
 	{ name: "全局操作快捷键", icon: Command },
 	{ name: "应用设置", icon: Settings2 },
+	{ name: "检测器管理", icon: Orbit },
+	{ name: "状态监控", icon: Monitor },
 ];
 function Row({ c, m }: { c: Client; m: Model }) {
 	const p = m.config.roster.characters.find((p) => p.id === c.id);
@@ -448,7 +452,7 @@ function Settings({ m, app }: { m: Model; app: boolean }) {
 						<div className="line setting">
 							<span className="grow">预览与 ROI 浮窗</span>DWM · 系统控制刷新
 						</div>
-						<small>WGC 仅在获取或刷新框选快照时启动。限帧不影响浮窗。</small>
+						<small>WGC 由框选快照与监控任务按需共享。限帧不影响浮窗。</small>
 						{num("WGC 采样上限 · 5–15 FPS", p.fps, 5, 15, (v) => {
 							p.fps = v;
 						})}
@@ -548,7 +552,11 @@ export default function App() {
 		void read();
 		const id = setInterval(read, 700);
 		const listener = listen<string>("edit-roi", (e) =>
-			useApp.setState({ page: 1, pilot: e.payload }),
+			useApp.setState({
+				page: 1,
+				pilot: e.payload,
+				createRoi: crypto.randomUUID(),
+			}),
 		);
 		return () => {
 			clearInterval(id);
@@ -575,7 +583,7 @@ export default function App() {
 					</button>
 				))}
 				<div className="grow" />
-				<small>WINDOWS　/　v0.1.0</small>
+				<small>WINDOWS　/　v0.2.0</small>
 			</aside>
 			<main>
 				<header className="line">
@@ -635,7 +643,11 @@ export default function App() {
 						</button>
 					</div>
 				)}
-				{page === 0 ? (
+				{page === 8 ? (
+					<Registry m={m} />
+				) : page === 9 ? (
+					<DashboardSettings m={m} />
+				) : page === 0 ? (
 					<Clients m={m} />
 				) : page === 1 ? (
 					<>

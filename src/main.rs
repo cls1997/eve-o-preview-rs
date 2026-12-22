@@ -4,6 +4,7 @@ mod acceptance;
 mod benchmark;
 mod clients;
 mod commands;
+mod detector;
 mod hotkeys;
 mod overlays;
 mod pipeline;
@@ -56,6 +57,7 @@ fn main() {
             commands::view,
             commands::frame,
             commands::save,
+            detector::monitor,
             commands::action,
             commands::bind,
             commands::dismiss,
@@ -75,6 +77,9 @@ fn main() {
             app.manage(state.clone());
             #[cfg(feature = "simulator")]
             benchmark::start(app.handle().clone(), state.clone());
+            app.manage(parking_lot::Mutex::new(Some(detector::start(
+                state.clone(),
+            ))));
             let keys = state.data.lock().config.clone();
             match hotkeys::change(app.handle(), &Default::default(), &keys) {
                 Ok(k) => state.data.lock().bindings = k,
@@ -82,6 +87,7 @@ fn main() {
             }
             let menu = MenuBuilder::new(app)
                 .text("show", "打开控制面板")
+                .text("dashboard", "显示 / 隐藏状态监控")
                 .text("toggle", "显示 / 隐藏浮窗")
                 .text("lock", "锁定 / 解锁全部")
                 .text("pause", "暂停 / 恢复捕获")
@@ -103,6 +109,31 @@ fn main() {
             Ok(())
         })
         .on_window_event(|w, event| {
+            if w.label() == "dashboard" {
+                match event {
+                    tauri::WindowEvent::CloseRequested { api, .. } => {
+                        api.prevent_close();
+                        let state = w.state::<State>();
+                        let mut m = state.data.lock();
+                        m.config.dashboard.visible = false;
+                        m.changed();
+                    }
+                    tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
+                        if let (Ok(p), Ok(s)) = (w.outer_position(), w.inner_size())
+                            && s.width > 0
+                            && s.height > 0
+                            && p.x > -30000
+                        {
+                            let state = w.state::<State>();
+                            let mut m = state.data.lock();
+                            m.config.dashboard.geometry =
+                                vec![p.x, p.y, s.width as i32, s.height as i32];
+                            m.changed();
+                        }
+                    }
+                    _ => {}
+                }
+            }
             if w.label() == "main"
                 && matches!(
                     event,
@@ -138,6 +169,13 @@ fn main() {
         if let tauri::RunEvent::ExitRequested { .. } = event {
             let s = app.state::<State>();
             s.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            if let Some(worker) = app
+                .state::<parking_lot::Mutex<Option<std::thread::JoinHandle<()>>>>()
+                .lock()
+                .take()
+            {
+                let _ = worker.join();
+            }
             s.flush(true);
             let _ = app.global_shortcut().unregister_all();
         }

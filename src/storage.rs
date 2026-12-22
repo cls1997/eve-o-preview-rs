@@ -110,7 +110,26 @@ model!(Layout {
 model!(Layouts{overlays:Vec<Layout>=vec![]});
 model!(Account{id:String=String::new(),name:String=String::new(),members:Vec<String>=vec![],shortcut:String=String::new()});
 model!(Keys{accounts:Vec<Account>=vec![],global:BTreeMap<String,String>=BTreeMap::new(),characters:BTreeMap<String,String>=BTreeMap::new()});
+model!(Detector{id:String=String::new(),name:String=String::new(),command:String=String::new(),args:Vec<String>=vec![],working_directory:String=String::new(),timeout_ms:u64=2000,enabled:bool=false});
+model!(Binding{plan_id:String=String::new(),overrides:Vec<String>=vec![],id:String=String::new(),alias:String=String::new(),character_id:String=String::new(),roi_id:String=String::new(),detector_id:String=String::new(),enabled:bool=true,interval_ms:u64=500,debounce_count:u32=3,gate:f64=4.,heartbeat_ms:u64=10000,params:BTreeMap<String,serde_json::Value>=BTreeMap::new()});
+model!(Registry{detectors:Vec<Detector>=vec![]});
+model!(DetectionPlan{
+    id:String=String::new(), name:String=String::new(), detector_id:String=String::new(),
+    interval_ms:u64=500,debounce_count:u32=3,gate:f64=4.,heartbeat_ms:u64=10000,
+    params:BTreeMap<String,serde_json::Value>=BTreeMap::new()
+});
+model!(Links{plans:Vec<DetectionPlan>=vec![],bindings:Vec<Binding>=vec![]});
+model!(Column {
+    id: String = String::new(),
+    name: String = String::new(),
+    width: u32 = 140,
+    hidden: bool = false
+});
+model!(Dashboard{columns:Vec<Column>=vec![],order:Vec<String>=vec![],locked:bool=false,visible:bool=false,geometry:Vec<i32>=vec![]});
 model!(Config {
+    registry: Registry = Registry::default(),
+    links: Links = Links::default(),
+    dashboard: Dashboard = Dashboard::default(),
     rotation: Groups = Groups::default(),
     profiles: Profiles = Profiles::default(),
     settings: Settings = Settings::default(),
@@ -120,6 +139,36 @@ model!(Config {
     hotkeys: Keys = Keys::default()
 });
 impl Config {
+    pub fn resolve_plans(&mut self) {
+        for b in &mut self.links.bindings {
+            let Some(p) = self
+                .links
+                .plans
+                .iter()
+                .find(|p| p.id == b.plan_id && p.detector_id == b.detector_id)
+            else {
+                continue;
+            };
+            let inherits = |key: &str| !b.overrides.iter().any(|k| k == key);
+            if inherits("interval_ms") {
+                b.interval_ms = p.interval_ms;
+            }
+            if inherits("debounce_count") {
+                b.debounce_count = p.debounce_count;
+            }
+            if inherits("heartbeat_ms") {
+                b.heartbeat_ms = p.heartbeat_ms;
+            }
+            if inherits("gate") {
+                b.gate = p.gate;
+            }
+            for (key, value) in &p.params {
+                if inherits(&format!("p:{key}")) {
+                    b.params.insert(key.clone(), value.clone());
+                }
+            }
+        }
+    }
     pub fn validate(&self) -> Result<(), Error> {
         let s = &self.settings;
         let mut ids = HashSet::new();
@@ -130,6 +179,60 @@ impl Config {
                     .chars()
                     .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
         };
+        let mut detectors = HashSet::new();
+        for d in &self.registry.detectors {
+            if !good(&d.id)
+                || !detectors.insert(&d.id)
+                || d.command.trim().is_empty()
+                || !(100..=120000).contains(&d.timeout_ms)
+            {
+                return Err(Error::Invalid);
+            }
+        }
+        let mut plans = HashSet::new();
+        for p in &self.links.plans {
+            if !good(&p.id)
+                || !plans.insert(&p.id)
+                || p.name.trim().is_empty()
+                || !detectors.contains(&p.detector_id)
+                || !(100..=3600000).contains(&p.interval_ms)
+                || !(1..=100).contains(&p.debounce_count)
+                || !(100..=3600000).contains(&p.heartbeat_ms)
+                || !(0.0..=65025.).contains(&p.gate)
+                || p.params
+                    .values()
+                    .any(|v| !v.is_boolean() && !v.is_number() && !v.is_string())
+            {
+                return Err(Error::Invalid);
+            }
+        }
+        let mut links = HashSet::new();
+        for b in &self.links.bindings {
+            if !good(&b.id)
+                || !links.insert(&b.id)
+                || (!b.plan_id.is_empty()
+                    && !self
+                        .links
+                        .plans
+                        .iter()
+                        .any(|p| p.id == b.plan_id && p.detector_id == b.detector_id))
+                || !detectors.contains(&b.detector_id)
+                || !self
+                    .roster
+                    .characters
+                    .iter()
+                    .any(|p| p.id == b.character_id && p.rois.iter().any(|r| r.id == b.roi_id))
+                || !(100..=3600000).contains(&b.interval_ms)
+                || !(1..=100).contains(&b.debounce_count)
+                || !(100..=3600000).contains(&b.heartbeat_ms)
+                || !(0.0..=65025.).contains(&b.gate)
+                || b.params
+                    .values()
+                    .any(|v| !v.is_boolean() && !v.is_number() && !v.is_string())
+            {
+                return Err(Error::Invalid);
+            }
+        }
         let scale = |v: f64| matches!(v, 0.5 | 1. | 1.5 | 2. | 3. | 4.);
         let roi =
             |r: &Roi| good(&r.id) && !r.name.trim().is_empty() && r.rect.valid() && scale(r.scale);
@@ -152,7 +255,7 @@ impl Config {
             if !good(&c.id)
                 || matches!(
                     c.id.as_str(),
-                    "toggle" | "pause" | "lock" | "next_client" | "previous_client"
+                    "dashboard" | "toggle" | "pause" | "lock" | "next_client" | "previous_client"
                 )
                 || c.id.starts_with("guest-slot-")
                 || !ids.insert(&c.id)
@@ -280,6 +383,9 @@ impl Store {
             };
         }
         let mut c = Config {
+            registry: get!("detectors"),
+            links: get!("bindings"),
+            dashboard: get!("dashboard"),
             rotation: get!("rotation"),
             profiles: get!("profiles"),
             settings: get!("settings"),
@@ -321,6 +427,7 @@ impl Store {
                 ..Default::default()
             });
         }
+        c.resolve_plans();
         c.validate().map_err(|e| e.to_string())?;
         Ok(c)
     }
@@ -342,6 +449,9 @@ impl Store {
                 }
             }};
         }
+        save!("detectors", c.registry);
+        save!("bindings", c.links);
+        save!("dashboard", c.dashboard);
         save!("rotation", c.rotation);
         save!("profiles", c.profiles);
         save!("settings", c.settings);
@@ -355,6 +465,54 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_plan_keeps_local_calibration_and_overrides() {
+        let links = toml::from_str(
+            r#"
+        [[plans]]
+        id="shared"
+        detector_id="d"
+        name="shared"
+        debounce_count=8
+        [plans.params]
+        threshold=97
+        [[bindings]]
+        plan_id="shared"
+        detector_id="d"
+        params={ calibration="left" }
+        [[bindings]]
+        plan_id="shared"
+        detector_id="d"
+        overrides=["p:threshold","debounce_count"]
+        params={ calibration="right", threshold=42 }
+        [[bindings]]
+        detector_id="d"
+        "#,
+        )
+        .unwrap();
+        let mut c = Config {
+            links,
+            ..Default::default()
+        };
+        c.resolve_plans();
+        let encoded = toml::to_string(&c.links).unwrap();
+        let links: Links = toml::from_str(&encoded).unwrap();
+        let b = links.bindings;
+        assert_eq!(b[0].params["calibration"], "left");
+        assert_eq!(b[1].params["calibration"], "right");
+        assert_eq!(b[0].params["threshold"], 97);
+        assert_eq!(b[1].params["threshold"], 42);
+        assert_eq!(b[0].debounce_count, 8);
+        assert_eq!(b[1].debounce_count, 3);
+        assert_eq!(
+            b[2],
+            Binding {
+                detector_id: "d".into(),
+                ..Default::default()
+            }
+        );
+    }
     #[test]
     fn old_preview_options_are_retired() {
         let settings =

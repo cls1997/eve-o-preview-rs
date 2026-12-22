@@ -475,3 +475,39 @@ mod nameplate {
     }
 }
 pub use nameplate::{follow as follow_label, set as set_label};
+
+pub struct Job(isize);
+impl Job {
+    pub fn attach(child: &tokio::process::Child) -> Result<Self, String> {
+        use windows_sys::Win32::System::JobObjects::*;
+        // SAFETY: own the newly created handle, use the live child handle only during assignment.
+        unsafe {
+            let handle = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if handle.is_null() {
+                return Err(std::io::Error::last_os_error().to_string());
+            }
+            let job = Self(handle as isize);
+            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            if SetInformationJobObject(
+                handle,
+                JobObjectExtendedLimitInformation,
+                (&info as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
+                std::mem::size_of_val(&info) as u32,
+            ) == 0
+                || AssignProcessToJobObject(handle, child.raw_handle().ok_or("进程已退出")?) == 0
+            {
+                return Err(std::io::Error::last_os_error().to_string());
+            }
+            Ok(job)
+        }
+    }
+}
+impl Drop for Job {
+    fn drop(&mut self) {
+        // SAFETY: unique owner of the non-null job handle.
+        unsafe {
+            windows_sys::Win32::Foundation::CloseHandle(self.0 as _);
+        }
+    }
+}
