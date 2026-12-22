@@ -3,12 +3,12 @@
 	display: flex;
 	flex-direction: column;
 	border: 1px solid #334558;
-	background: #0c1017;
+	background: #10141b;
 	overflow: hidden;
 }
 .board > .line {
 	padding: 6px 10px;
-	background: #141f2c;
+	background: #191f29;
 	gap: 5px;
 }
 .board strong {
@@ -44,12 +44,12 @@
 .metrics th {
 	position: sticky;
 	top: 0;
-	background: #141f2c;
+	background: #191f29;
 	color: var(--muted);
 	font-weight: 500;
 }
 .metrics .current {
-	background: #123632;
+	background: #15322f;
 }
 .metrics button {
 	border: 0;
@@ -57,14 +57,14 @@
 	padding: 1px 0;
 	color: inherit;
 }
-.metrics .current button,
+:where(.metrics) .current button,
 .normal {
 	color: var(--accent);
 }
 .metric progress {
 	accent-color: currentColor;
 	width: 48%;
-	height: 10px;
+	height: 6px;
 	margin-right: 7px;
 }
 .info {
@@ -124,7 +124,7 @@
 	display: grid;
 	gap: 10px;
 	padding: 12px;
-	background: #121c26;
+	background: #141923;
 	border-radius: 8px;
 }
 .circleEditor svg {
@@ -144,7 +144,7 @@
 .circleEditor input[type="number"] {
 	width: 76px;
 }
-.monitorForm .circleEditor button {
+:where(.monitorForm) .circleEditor button {
 	padding: 4px 8px;
 }
 .roiDialog {
@@ -174,7 +174,7 @@
 	justify-content: space-between;
 	gap: 8px;
 	padding: 9px 12px;
-	background: #121c26;
+	background: #141923;
 	border-radius: 6px;
 	flex-wrap: wrap;
 	overflow-wrap: anywhere;
@@ -182,6 +182,214 @@
 .scopeRow b {
 	color: var(--accent);
 }
-.scopeRow label:has(input[type="checkbox"]) {
+.scopeRow label:where(:has(input[type="checkbox"])) {
 	white-space: nowrap;
+}
+
+.pilotStrip,
+.tabs {
+	display: flex;
+	gap: 6px;
+	overflow-x: auto;
+	padding: 3px 2px 8px;
+	scrollbar-width: thin;
+}
+.pilotStrip button {
+	padding: 8px 13px;
+	gap: 9px;
+	background: #171b24;
+}
+.pilotStrip button:where([aria-pressed="true"]) {
+	background: #163430;
+	border-color: #357a6b;
+	color: #8cebd5;
+}
+.presence {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: #697486;
+}
+.presence.online {
+	background: var(--accent);
+}
+.regionTools {
+	margin: 12px 0 4px;
+}
+.regionTools label,
+.templates small {
+	font-size: 12px;
+	color: var(--muted);
+}
+.tabs {
+	margin: 16px 0 10px;
+	border-bottom: 1px solid var(--border);
+	padding-bottom: 0;
+	gap: 16px;
+}
+.tabs button {
+	background: none;
+	border: 0;
+	border-radius: 0;
+	border-bottom: 2px solid transparent;
+	padding: 9px 4px;
+	color: var(--muted);
+}
+.tabs button:where([aria-pressed="true"]) {
+	border-color: var(--accent);
+	color: var(--accent);
+}
+.tabs button:where(:hover) {
+	color: white;
+}
+.region > .setting {
+	padding: 14px;
+}
+.transfer select {
+	max-width: 156px;
+}
+:where(.region) > .setting button:last-child,
+.detectorCard > button:last-of-type {
+	color: #ffa4a4;
+	background: none;
+	border-color: transparent;
+}
+.templates {
+	margin-top: 18px;
+	padding: 14px 16px;
+}
+.templates summary,
+.detectorCard summary {
+	cursor: pointer;
+	font-weight: 500;
+}
+.templates summary small {
+	display: inline;
+	margin-left: 10px;
+}
+.templates[open] summary {
+	margin-bottom: 16px;
+}
+.bindingList h3 {
+	padding: 12px 16px;
+	color: #a3afc1;
+	font-size: 12px;
+	border-block: 1px solid var(--border);
+}
+.bindingList > div > small {
+	margin: 12px 16px 0;
+}
+.bindingList > div + div {
+	border-top: 1px solid var(--border);
+}
+.bindingList :where(form) > strong {
+	margin-right: auto;
+}
+.scopeGrid {
+	gap: 1px;
+	background: var(--border);
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	overflow: hidden;
+}
+.scopeRow {
+	border-radius: 0;
+	min-height: 52px;
+}
+.scopeRow label:first-child {
+	flex: 1;
+	justify-content: space-between;
+}
+.detectorCard {
+	margin-bottom: 14px;
+	padding: 18px;
+}
+.detectorCard strong {
+	font-size: 16px;
+}
+.detectorCard details {
+	border-top: 1px solid var(--border);
+	padding-top: 12px;
+	font-size: 12px;
+	color: var(--muted);
+}
+.detectorCard pre {
+	margin-top: 10px;
+	background: #10141c;
+	padding: 12px;
+	border-radius: 6px;
+}
+.board > .line {
+	border-bottom: 1px solid var(--border);
+}
+.board > .line button {
+	background: transparent;
+	color: #c5ccda;
+	border-color: #384252;
+}
+.board > .line button:hover {
+	background: #303b49;
+}
+.board .metrics td {
+	padding-block: 6px;
+}
+.metrics .current td:where(:first-child) {
+	box-shadow: inset 3px 0 var(--accent);
+}
+.metrics tr:hover td {
+	background: #ffffff05;
+}
+.metric progress {
+	appearance: none;
+	vertical-align: middle;
+}
+.metric progress::-webkit-progress-bar {
+	background: #343d4c;
+	border-radius: 5px;
+}
+.metric progress::-webkit-progress-value {
+	background: currentColor;
+	border-radius: 5px;
+}
+
+button.sortGrip,
+.metrics button.sortGrip {
+	display: inline-flex;
+	vertical-align: middle;
+	cursor: grab;
+	touch-action: none;
+	user-select: none;
+	background: transparent;
+	color: var(--muted);
+	border: 0;
+	padding: 4px 2px;
+	margin-right: 3px;
+}
+.sortGrip svg {
+	pointer-events: none;
+}
+button.sortGrip:hover,
+button.sortGrip:active {
+	color: var(--accent);
+	cursor: grabbing;
+}
+.metrics td:first-child button:not(.sortGrip) {
+	display: inline-flex;
+	vertical-align: middle;
+}
+[data-drop="before"] {
+	box-shadow: inset 0 2px var(--accent);
+}
+[data-drop="after"] {
+	box-shadow: inset 0 -2px var(--accent);
+}
+.metrics [data-sort-kind="column"][data-drop="before"] {
+	box-shadow: inset 2px 0 var(--accent);
+}
+.metrics [data-sort-kind="column"][data-drop="after"] {
+	box-shadow: inset -2px 0 var(--accent);
+}
+.metrics tr[data-drop] td,
+[data-drop] {
+	background-color: #19403c;
 }

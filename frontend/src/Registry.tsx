@@ -127,7 +127,7 @@ export function Registry({ m }: { m: Model }) {
 					(b) => b.detector_id === d.id,
 				);
 				return (
-					<section className="panel monitorForm" key={d.id}>
+					<section className="panel monitorForm detectorCard" key={d.id}>
 						<strong className="grow">
 							{d.name}　{desc?.version}
 						</strong>
@@ -586,10 +586,8 @@ export function Links({
 		(b) => b.character_id === pilot && b.roi_id === roi,
 	);
 	return (
-		<details>
-			<summary style={{ cursor: "pointer", padding: "10px 14px" }}>
-				关联检测器 · {links.length}
-			</summary>
+		<section className="bindingList">
+			<h3>关联检测器 · {links.length}</h3>
 			{links.map((b) => {
 				const d = ds.find((x) => x.id === b.detector_id);
 				const plan = m.config.links.plans.find((p) => p.id === b.plan_id);
@@ -646,6 +644,6 @@ export function Links({
 					))}
 				</select>
 			</div>
-		</details>
+		</section>
 	);
 }

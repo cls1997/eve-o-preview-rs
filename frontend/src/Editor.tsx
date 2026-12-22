@@ -13,15 +13,10 @@ import {
 	scales,
 	useApp,
 } from "./model";
-import { Plans } from "./Plans";
+
 import { Links } from "./Registry";
 import { useMonitor, type Binding } from "./monitor";
 export default function Editor({ m }: { m: Model }) {
-	const [batch, setBatch] = useState(false);
-	const request = useApp((s) => s.createRoi);
-	useEffect(() => {
-		if (request) setBatch(false);
-	}, [request]);
 	const pilot = useApp((s) => s.pilot);
 	const chars = m.config.roster.characters;
 	const selected = chars.find((c) => c.id === pilot) ?? chars[0];
@@ -29,42 +24,27 @@ export default function Editor({ m }: { m: Model }) {
 		return <div className="empty">登录或手动绑定角色后可创建 ROI。</div>;
 	return (
 		<>
-			<div className="line sub">
-				<button
-					type="button"
-					className={!batch ? "primary" : ""}
-					onClick={() => setBatch(false)}
-				>
-					角色 ROI
-				</button>
-				<button
-					type="button"
-					className={batch ? "primary" : ""}
-					onClick={() => setBatch(true)}
-				>
-					检测方案与批量修改
-				</button>
-				{!batch && (
-					<label>
-						当前角色
-						<select
-							value={selected.id}
-							onChange={(e) => useApp.setState({ pilot: e.target.value })}
-						>
-							{chars.map((c) => (
-								<option value={c.id} key={c.id}>
-									{c.name}
-								</option>
-							))}
-						</select>
-					</label>
-				)}
-			</div>
-			{batch ? (
-				<Plans m={m} />
-			) : (
-				<Workspace key={selected.id} m={m} c={selected} />
-			)}
+			<nav className="pilotStrip" aria-label="选择角色">
+				{chars.map((c) => (
+					<button
+						key={c.id}
+						type="button"
+						aria-pressed={selected.id === c.id}
+						onClick={() => useApp.setState({ pilot: c.id })}
+					>
+						<span
+							className={
+								m.clients.some((x) => x.id === c.id && !x.conflict)
+									? "presence online"
+									: "presence"
+							}
+						/>
+						{c.name}
+						<span className="count">{c.rois.length}</span>
+					</button>
+				))}
+			</nav>
+			<Workspace key={selected.id} m={m} c={selected} />
 		</>
 	);
 }
@@ -78,6 +58,8 @@ function Workspace({ m, c }: { m: Model; c: Character }) {
 		[name, setName] = useState(""),
 		[id, setId] = useState("");
 	const status = useMonitor();
+	const [region, setRegion] = useState("");
+	const current = c.rois.find((r) => r.id === region) ?? c.rois[0];
 	const request = useApp((s) => s.createRoi);
 	const createButton = useRef<HTMLButtonElement>(null);
 	useEffect(() => {
@@ -228,20 +210,44 @@ function Workspace({ m, c }: { m: Model; c: Character }) {
 				}
 			})
 		) {
-			if (!template) dialog.current?.close();
+			if (!template) {
+				setRegion(next.id);
+				dialog.current?.close();
+			}
 		}
 	}
 	return (
 		<>
-			<button
-				type="button"
-				className="primary"
-				disabled={busy}
-				ref={createButton}
-				onClick={() => choose()}
-			>
-				＋ 新建 ROI
-			</button>
+			<div className="line tools regionTools">
+				<strong className="grow">{c.name}</strong>
+				<label>
+					新建默认倍率
+					<select
+						value={m.config.settings.roi.default_scale}
+						onChange={(e) => {
+							const scale = Number(e.target.value);
+							void edit((conf) => {
+								conf.settings.roi.default_scale = scale;
+							});
+						}}
+					>
+						{scales.map((x) => (
+							<option key={x} value={x}>
+								{x}×
+							</option>
+						))}
+					</select>
+				</label>
+				<button
+					type="button"
+					className="primary"
+					disabled={busy}
+					ref={createButton}
+					onClick={() => choose()}
+				>
+					＋ 新建 ROI
+				</button>
+			</div>
 			<dialog className="roiDialog" ref={dialog} aria-label="ROI 框选">
 				<div className="line tools">
 					<strong className="grow">
@@ -398,10 +404,27 @@ function Workspace({ m, c }: { m: Model; c: Character }) {
 					</div>
 				)}
 			</dialog>
-			<h2>ROI 与检测器 · {c.rois.length}</h2>
+			{!current ? (
+				<div className="empty compact">
+					此角色还没有 ROI，可新建区域或从下方模板应用。
+				</div>
+			) : (
+				<div className="tabs">
+					{c.rois.map((r) => (
+						<button
+							type="button"
+							key={r.id}
+							aria-pressed={current.id === r.id}
+							onClick={() => setRegion(r.id)}
+						>
+							{r.name}
+						</button>
+					))}
+				</div>
+			)}
 			<div className="panel">
 				{c.rois.map((r) => (
-					<div key={r.id}>
+					<div key={r.id} hidden={current?.id !== r.id} className="region">
 						<div className="line setting">
 							<label className="grow">
 								<input
@@ -416,7 +439,7 @@ function Workspace({ m, c }: { m: Model; c: Character }) {
 										})
 									}
 								/>
-								{r.name}
+								显示浮窗
 							</label>
 							<select
 								aria-label="缩放倍率"
@@ -437,7 +460,7 @@ function Workspace({ m, c }: { m: Model; c: Character }) {
 								))}
 							</select>
 							<button type="button" onClick={() => choose(r)}>
-								编辑
+								重新框选
 							</button>
 							<button
 								type="button"
@@ -449,6 +472,49 @@ function Workspace({ m, c }: { m: Model; c: Character }) {
 							>
 								复制
 							</button>
+							{m.config.roster.characters.length > 1 && (
+								<div className="line transfer">
+									<select
+										aria-label="复制到其他角色"
+										value=""
+										onChange={(e) => {
+											const target = e.target.value;
+											const withLinks = confirm(
+												"同时复制到目标角色的检测器关联？取消则仅复制区域。",
+											);
+											void edit((conf) => {
+												const p = conf.roster.characters.find(
+													(x) => x.id === target,
+												);
+												if (!p) return;
+												const id = uid();
+												p.rois.push({ ...structuredClone(r), id });
+												if (withLinks)
+													for (const b of conf.links.bindings.filter(
+														(b) => b.character_id === c.id && b.roi_id === r.id,
+													))
+														conf.links.bindings.push({
+															...cloneLink(b),
+															id: uid(),
+															character_id: target,
+															roi_id: id,
+														});
+											});
+										}}
+									>
+										<option disabled value="">
+											复制到其他角色…
+										</option>
+										{m.config.roster.characters
+											.filter((x) => x.id !== c.id)
+											.map((x) => (
+												<option key={x.id} value={x.id}>
+													{x.name}
+												</option>
+											))}
+									</select>
+								</div>
+							)}
 							<button
 								type="button"
 								onClick={() => {
@@ -471,108 +537,70 @@ function Workspace({ m, c }: { m: Model; c: Character }) {
 								删除
 							</button>
 						</div>
-						{m.config.roster.characters.length > 1 && (
-							<div className="line tools">
-								<select
-									aria-label="复制到其他角色"
-									value=""
-									onChange={(e) => {
-										const target = e.target.value;
-										const withLinks = confirm(
-											"同时复制到目标角色的检测器关联？取消则仅复制区域。",
-										);
-										void edit((conf) => {
-											const p = conf.roster.characters.find(
-												(x) => x.id === target,
-											);
-											if (!p) return;
-											const id = uid();
-											p.rois.push({ ...structuredClone(r), id });
-											if (withLinks)
-												for (const b of conf.links.bindings.filter(
-													(b) => b.character_id === c.id && b.roi_id === r.id,
-												))
-													conf.links.bindings.push({
-														...cloneLink(b),
-														id: uid(),
-														character_id: target,
-														roi_id: id,
-													});
-										});
-									}}
-								>
-									<option disabled value="">
-										复制到其他角色…
-									</option>
-									{m.config.roster.characters
-										.filter((x) => x.id !== c.id)
-										.map((x) => (
-											<option key={x.id} value={x.id}>
-												{x.name}
-											</option>
-										))}
-								</select>
-							</div>
-						)}
 						<Links m={m} pilot={c.id} roi={r.id} s={status} />
 					</div>
 				))}
 			</div>
-			<h2>区域模板 · 仅复制坐标和浮窗设置</h2>
-			<div className="line tools">
-				应用到
-				{m.config.roster.characters.map((p) => (
-					<label key={p.id}>
-						<input
-							type="checkbox"
-							checked={targets.includes(p.id)}
-							onChange={(e) =>
-								setTargets(
-									e.target.checked
-										? [...targets, p.id]
-										: targets.filter((x) => x !== p.id),
-								)
-							}
-						/>
-						{p.name}
-					</label>
-				))}
-			</div>
-			<div className="panel">
-				{m.config.templates.templates.map((t) => (
-					<div className="line setting" key={t.id}>
-						<b className="grow">{t.name}</b>
-						<button type="button" onClick={() => choose(t, true)}>
-							载入
-						</button>
-						<button
-							type="button"
-							disabled={!targets.length}
-							onClick={() =>
-								edit((conf) => {
-									for (const p of conf.roster.characters)
-										if (targets.includes(p.id))
-											p.rois.push({ ...structuredClone(t), id: uid() });
-								})
-							}
-						>
-							应用到 {targets.length} 个角色
-						</button>
-						<button
-							type="button"
-							onClick={() =>
-								edit((conf) => {
-									conf.templates.templates = conf.templates.templates.filter(
-										(a) => a.id !== t.id,
-									);
-								})
-							}
-						>
-							删除
-						</button>
-					</div>
-				))}
-			</div>
+			<details className="templates panel">
+				<summary>
+					区域模板 · {m.config.templates.templates.length}{" "}
+					<small>仅复制坐标和浮窗设置</small>
+				</summary>
+				<div className="line tools">
+					应用到
+					{m.config.roster.characters.map((p) => (
+						<label key={p.id}>
+							<input
+								type="checkbox"
+								checked={targets.includes(p.id)}
+								onChange={(e) =>
+									setTargets(
+										e.target.checked
+											? [...targets, p.id]
+											: targets.filter((x) => x !== p.id),
+									)
+								}
+							/>
+							{p.name}
+						</label>
+					))}
+				</div>
+				<div className="panel">
+					{m.config.templates.templates.map((t) => (
+						<div className="line setting" key={t.id}>
+							<b className="grow">{t.name}</b>
+							<button type="button" onClick={() => choose(t, true)}>
+								载入
+							</button>
+							<button
+								type="button"
+								disabled={!targets.length}
+								onClick={() =>
+									edit((conf) => {
+										for (const p of conf.roster.characters)
+											if (targets.includes(p.id))
+												p.rois.push({ ...structuredClone(t), id: uid() });
+									})
+								}
+							>
+								应用到 {targets.length} 个角色
+							</button>
+							<button
+								type="button"
+								onClick={() =>
+									edit((conf) => {
+										conf.templates.templates = conf.templates.templates.filter(
+											(a) => a.id !== t.id,
+										);
+									})
+								}
+							>
+								删除
+							</button>
+						</div>
+					))}
+				</div>
+			</details>
 		</>
 	);
 }

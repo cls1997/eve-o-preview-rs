@@ -34,7 +34,6 @@ import {
 	refresh,
 	report,
 	editShortcut,
-	scales,
 	useApp,
 	type Client,
 	type Model,
@@ -42,6 +41,8 @@ import {
 	snapshot,
 	restore,
 } from "./model";
+import { Plans } from "./Plans";
+import { Activity, Workflow } from "lucide-react";
 import Editor from "./Editor";
 import { Button } from "./components/ui/button";
 import { Registry } from "./Registry";
@@ -56,7 +57,8 @@ const nav = [
 	{ name: "全局操作快捷键", icon: Command },
 	{ name: "应用设置", icon: Settings2 },
 	{ name: "检测器管理", icon: Orbit },
-	{ name: "状态监控", icon: Monitor },
+	{ name: "状态监控", icon: Activity },
+	{ name: "检测方案", icon: Workflow },
 ];
 function Row({ c, m }: { c: Client; m: Model }) {
 	const p = m.config.roster.characters.find((p) => p.id === c.id);
@@ -570,22 +572,43 @@ export default function App() {
 				<div className="brand">
 					<Focus size={24} /> EVE-O <span>RS</span>
 				</div>
-				<div className="caption">工作区</div>
-				{nav.map(({ name, icon: Icon }, i) => (
-					<button
-						type="button"
-						className={page === i ? "selected" : ""}
-						key={name}
-						onClick={() => useApp.setState({ page: i })}
-					>
-						<Icon size={17} />
-						{name}
-					</button>
+				{[
+					{ title: "工作区", pages: [0, 9] },
+					{ title: "区域与检测", pages: [1, 10, 8] },
+					{ title: "浮窗与布局", pages: [3, 5] },
+					{ title: "快捷键", pages: [2, 4, 6] },
+				].map((group) => (
+					<section key={group.title}>
+						<div className="caption">{group.title}</div>
+						{group.pages.map((i) => {
+							const { name, icon: Icon } = nav[i];
+							return (
+								<button
+									type="button"
+									aria-current={page === i ? "page" : undefined}
+									className={page === i ? "selected" : ""}
+									key={name}
+									onClick={() => useApp.setState({ page: i })}
+								>
+									<Icon size={16} />
+									{name}
+									{i === 0 && <span className="count">{m.clients.length}</span>}
+								</button>
+							);
+						})}
+					</section>
 				))}
 				<div className="grow" />
-				<small>WINDOWS　/　v0.2.0</small>
+				<button
+					type="button"
+					className={page === 7 ? "selected" : ""}
+					onClick={() => useApp.setState({ page: 7 })}
+				>
+					<Settings2 size={16} />
+					应用设置<span className="count">0.2.0</span>
+				</button>
 			</aside>
-			<main>
+			<main key={page}>
 				<header className="line">
 					<h1 className="grow">{nav[page].name}</h1>
 					<Button onClick={() => action("lock")}>
@@ -650,26 +673,9 @@ export default function App() {
 				) : page === 0 ? (
 					<Clients m={m} />
 				) : page === 1 ? (
-					<>
-						<label className="line setting">
-							新建 ROI 默认倍率
-							<select
-								value={m.config.settings.roi.default_scale}
-								onChange={(e) =>
-									edit((c) => {
-										c.settings.roi.default_scale = Number(e.target.value);
-									})
-								}
-							>
-								{scales.map((x) => (
-									<option key={x} value={x}>
-										{x}×
-									</option>
-								))}
-							</select>
-						</label>
-						<Editor m={m} />
-					</>
+					<Editor m={m} />
+				) : page === 10 ? (
+					<Plans m={m} />
 				) : page === 2 || page === 6 ? (
 					<Hotkeys key={page} m={m} global={page === 6} />
 				) : page === 4 ? (

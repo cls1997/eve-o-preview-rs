@@ -3,7 +3,7 @@ import { renderToStaticMarkup as render } from "react-dom/server";
 import { matrix, type Status, type Binding } from "./monitor";
 import type { Config } from "./model";
 import { Parameter, ScopedInput } from "./Registry";
-import { Value } from "./Dashboard";
+import { Value, moveSlots } from "./Dashboard";
 import { Circles, layout } from "./Circles";
 
 it("draws saved rings in ROI pixels, rejecting malformed or stale layouts", () => {
@@ -130,4 +130,17 @@ it("renders inheritance separately from the parameter value", () => {
 			/>,
 		),
 	).toContain('name="p:x"');
+});
+
+it("moves rows and visible columns without moving hidden slots", () => {
+	const items = ["a", "hidden", "b", "c"];
+	expect(moveSlots(items, [0, 2, 3], 0, 2)).toEqual(["b", "hidden", "c", "a"]);
+	expect(moveSlots(items, [0, 1, 2, 3], 3, 0)).toEqual([
+		"c",
+		"a",
+		"hidden",
+		"b",
+	]);
+	expect(moveSlots(items, [0, 2, 3], 1, -1)).toBe(items);
+	expect(items).toEqual(["a", "hidden", "b", "c"]);
 });
