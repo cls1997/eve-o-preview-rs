@@ -328,6 +328,8 @@ impl Host {
         if !self.shown {
             win.show().map_err(|e| e.to_string())?;
             self.shown = true;
+            // Windows can register a taskbar button when a hidden host is shown again.
+            win.set_skip_taskbar(true).map_err(|e| e.to_string())?;
         }
         let caption = (!menu && v.rect.is_none() && v.settings.preview.show_character_name)
             .then(|| (v.name.clone(), d, w, h, edge));

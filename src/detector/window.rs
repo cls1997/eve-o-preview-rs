@@ -9,6 +9,7 @@ pub fn sync(app: &AppHandle, state: &State, monitors: &[Monitor]) -> tauri::Resu
             w.destroy()?;
         } else if w.is_resizable()? == cfg.locked {
             w.set_resizable(!cfg.locked)?;
+            w.set_skip_taskbar(true)?;
         }
         return Ok(());
     }
@@ -21,6 +22,7 @@ pub fn sync(app: &AppHandle, state: &State, monitors: &[Monitor]) -> tauri::Resu
         WebviewUrl::App("index.html?dashboard".into()),
     )
     .title("状态监控")
+    .skip_taskbar(true)
     .decorations(false)
     .transparent(true)
     .always_on_top(true)
@@ -63,5 +65,6 @@ pub fn sync(app: &AppHandle, state: &State, monitors: &[Monitor]) -> tauri::Resu
         }
         w.set_position(PhysicalPosition::new(*x, *y))?;
     }
-    w.show()
+    w.show()?;
+    w.set_skip_taskbar(true)
 }
