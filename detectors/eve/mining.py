@@ -9,7 +9,7 @@ from runner import field, integer, runs, serve
 
 SPEC = dict(
     name="EVE Mining",
-    version="0.2.0",
+    version="0.2.1",
     description="首次定位后固定采样圆环。单帧测试可微调并保存。",
     calibration="geometry",
     parameters=[
@@ -130,7 +130,7 @@ def classify(rgb, points, count, radius):
         for x, y in zip(xs, ys)])
 
 
-def analyze(rgb, count=2, radius=0, white=145, geometry="", debug=False):
+def analyze(rgb, count=2, radius=0, white=145, geometry="", debug=False, reference=None):
     h, w = rgb.shape[:2]
     suggestion = locate(rgb, count, radius) if not geometry or debug else {}
     if not geometry and "circles" not in suggestion:
@@ -151,13 +151,34 @@ def analyze(rgb, count=2, radius=0, white=145, geometry="", debug=False):
         return dict(extra, state="圆环、数量或选区尺寸不匹配，请重新定位"), "unknown"
     extra["calibration"] = layout
     gray = rgb.min(axis=2)
+    # Ignore the changing outer cycle arc. Sample a fixed inner disk per module.
+    axis = np.linspace(-.8, .8, 17)
+    dy, dx = np.meshgrid(axis, axis, indexing="ij")
+    disk = np.hypot(dx, dy) <= .8
+    signature = []
+    blank = np.ptp(gray) < 50
     flags = []
     for x, y, rad in circles:
         cx, cy, half = round(x), round(y), round(.5*rad)
         core = gray[cy-half:cy+half, cx-half:cx+half]
+        icon = gray[np.rint(y+dy[disk]*rad).astype(int), np.rint(x+dx[disk]*rad).astype(int)]
+        signature.append(icon)
+        if not blank and (np.mean(core >= 100) < .08 or np.ptp(icon) < 35):
+            return dict(extra, state="疑似遮挡"), "warning"
         if core.max() < 100 or np.ptp(core) < 50:
             return dict(extra, state="图标中心对比度不足"), "unknown"
         flags.append(arc_visible(gray, x, y-rad, rad, white))
+    if reference is not None:
+        key = json.dumps(circles)
+        sample = np.stack(signature)
+        if reference.get("geometry") == key:
+            # Subtract the global brightness shift before comparing icon structure.
+            diff = sample - reference["icons"]
+            diff = diff - np.median(diff, axis=1, keepdims=True)
+            if np.any(np.mean(np.abs(diff) > 45, axis=1) > .24):
+                return dict(extra, state="疑似遮挡"), "warning"
+        else:
+            reference.update(geometry=key, icons=sample)
     active = sum(flags)
     if active == count:
         return dict(extra, state="全部运行", active=active), "normal"

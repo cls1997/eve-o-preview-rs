@@ -121,6 +121,31 @@ class TestEve(unittest.TestCase):
         covered[5:21] = 200
         self.assertEqual(cargo.analyze(covered)[1], "unknown")
 
+    def test_icon_cover_and_recovery(self):
+        ref = {}
+        original = modules([True, True])
+        data, _ = mining.analyze(original, reference=ref)
+        geometry = json.dumps(data["calibration"])
+        for value in (24, 195):
+            covered = original.copy()
+            covered[:, 5:31] = value
+            result, severity = mining.analyze(covered, geometry=geometry, reference=ref)
+            self.assertEqual((result["state"], severity), ("疑似遮挡", "warning"))
+            self.assertNotIn("active", result)
+        stopped, level = mining.analyze(modules([False, False]), geometry=geometry, reference=ref)
+        self.assertEqual((stopped["active"], level), (0, "critical"))
+        self.assertEqual(mining.analyze(original, geometry=geometry, reference=ref)[0]["active"], 2)
+
+    def test_truncated_track_cannot_report_full(self):
+        ref = {}
+        cargo.analyze(bar(120), reference=ref)
+        covered = bar(120)
+        covered[:, 110:] = 28
+        result, severity = cargo.analyze(covered, reference=ref)
+        self.assertEqual((result, severity), ({"state":"疑似遮挡"}, "warning"))
+        self.assertEqual(cargo.analyze(bar(156), reference=ref)[0]["ratio"], 100)
+        self.assertEqual(cargo.analyze(bar(0), reference=ref)[0]["ratio"], 0)
+
     def test_capacity(self):
         for n, w, expected, severity in [
             (0, 156, 0, "normal"), (89, 156, 57.6, "normal"),
@@ -149,6 +174,10 @@ class TestEve(unittest.TestCase):
             self.assertEqual(reply["request_id"], "r")
             self.assertEqual([m["id"] for m in reply["metrics"]],
                              [m["id"] for m in hello["metrics"]])
+            blocked = runner.handle(req, spec, lambda *_a, **_kw: ({"state":"疑似遮挡"}, "warning"))
+            states = {m["id"]:m["severity"] for m in blocked["metrics"]}
+            self.assertEqual(states.pop("state"), "warning")
+            self.assertEqual(list(states.values()), ["unknown"])
             image["width"] += 1
             with self.assertRaises(ValueError):
                 runner.handle(req, spec, module.analyze)

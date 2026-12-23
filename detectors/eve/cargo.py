@@ -6,7 +6,7 @@ import numpy as np
 from runner import field, integer, runs, serve
 
 SPEC = dict(
-    name="EVE Cargo",
+    name="EVE Cargo", version="0.1.1",
     description="框选完整容量条，保留数字上下的纯色背景和左右端点",
     parameters=[
         integer("warning", "预警百分比", 90, 1, 100),
@@ -22,7 +22,7 @@ SPEC = dict(
 )
 
 
-def analyze(rgb, warning=90, critical=98, empty=6, tolerance=1, blue=16):
+def analyze(rgb, warning=90, critical=98, empty=6, tolerance=1, blue=16, reference=None):
     if warning > critical:
         return {}, "unknown"
     r, g, b = rgb.transpose(2, 0, 1)
@@ -43,14 +43,19 @@ def analyze(rgb, warning=90, critical=98, empty=6, tolerance=1, blue=16):
             n = int(line.sum())
             if not line[n:].any():
                 tracks[int(start), int(end), n].append(y)
+    # A previously visible track may split or shrink behind another panel.
+    bounds = reference.get("bounds") if reference is not None else None
+    covered = (dict(state="疑似遮挡"), "warning")
     if not tracks:
-        return {}, "unknown"
+        return covered if bounds and np.ptp(rgb) > 30 else ({}, "unknown")
     # Text can split rows into shorter segments. Prefer a repeated full-width run.
     candidates = [k for k, rows in tracks.items()
                   if len(rows) >= 3 and rows[-1]-rows[0] >= 7]
     if not candidates:
-        return {}, "unknown"
+        return covered if bounds else ({}, "unknown")
     start, end, n = max(candidates, key=lambda k: (k[1]-k[0], len(tracks[k])))
+    if bounds and (abs(start-bounds[0]) > 3 or abs(end-bounds[1]) > 3):
+        return covered
     if any((a, z) != (start, end) and z-a >= .9*(end-start)
            and not (start <= a and z <= end) for a, z, _ in candidates):
         return {}, "unknown"
@@ -58,7 +63,9 @@ def analyze(rgb, warning=90, critical=98, empty=6, tolerance=1, blue=16):
     rows = tracks[start, end, n]
     bright = rgb[rows[0]:rows[-1], start:end].min(axis=2) > 130
     if bright.sum() < 12 or bright.mean() > .35:
-        return {}, "unknown"
+        return covered if bounds and np.ptp(rgb) > 30 else ({}, "unknown")
+    if reference is not None and not bounds:
+        reference["bounds"] = (start, end)
     # Approximate a truncated pixel count by the midpoint of its bin.
     ratio = round(100*(n + (0.5 if 0 < n < end-start else 0))/(end-start), 1)
     severity = "critical" if ratio >= critical else "warning" if ratio >= warning else "normal"

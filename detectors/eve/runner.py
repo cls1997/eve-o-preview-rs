@@ -1,4 +1,5 @@
-"""Shared v1 stdio transport. No per-character state or image storage."""
+"""Shared v1 stdio transport. Bounded in-memory ROI references only."""
+from collections import OrderedDict
 import base64
 import io
 import json
@@ -32,7 +33,7 @@ def decode(image):
         return np.asarray(im.convert("RGB"), dtype=np.int16)
 
 
-def handle(req, spec, analyze):
+def handle(req, spec, analyze, references=None):
     rid = req["request_id"]
     if req["type"] == "describe" and req["protocol_version"] == 1:
         return dict({"version": "0.1.0", **spec}, type="description", protocol_version=1,
@@ -49,12 +50,20 @@ def handle(req, spec, analyze):
             raise ValueError(f["id"])
     if spec.get("calibration"):
         params["debug"] = req.get("debug", False)
-    values, severity = analyze(decode(req["image"]), **params)
+    rgb = decode(req["image"])
+    if references is not None and req.get("roi_id"):
+        key = (req["roi_id"], rgb.shape)
+        params["reference"] = references.setdefault(key, {})
+        references.move_to_end(key)
+        if len(references) > 256:
+            references.popitem(last=False)
+    values, severity = analyze(rgb, **params)
     metrics = []
     for m in spec["metrics"]:
         value = values.get(m["id"], "" if m["type"] == "status" else 0)
-        metrics.append(dict(id=m["id"], value=value, severity=severity,
-                            confidence=0 if severity == "unknown" else 1))
+        level = severity if m["id"] in values else "unknown"
+        metrics.append(dict(id=m["id"], value=value, severity=level,
+                            confidence=0 if level == "unknown" else 1))
     result = dict(type="result", status="ok", request_id=rid, metrics=metrics)
     for key in ("calibration", "suggestion"):
         if key in values:
@@ -63,6 +72,7 @@ def handle(req, spec, analyze):
 
 
 def serve(spec, analyze):
+    references = OrderedDict()
     for line in sys.stdin.buffer:
         rid = None
         try:
@@ -70,7 +80,7 @@ def serve(spec, analyze):
             if not isinstance(req, dict):
                 raise ValueError("expected object")
             rid = req.get("request_id")
-            result = handle(req, spec, analyze)
+            result = handle(req, spec, analyze, references)
         except (ValueError, KeyError, TypeError, OSError, Image.DecompressionBombError) as exc:
             result = dict(type="result", request_id=rid, status="error", error=str(exc))
         print(json.dumps(result, allow_nan=False), flush=True)
