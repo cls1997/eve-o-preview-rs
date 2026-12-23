@@ -1,0 +1,187 @@
+:root:has(.board) {
+	background: transparent;
+}
+.board {
+	height: 100vh;
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
+	user-select: none;
+	background: rgb(15 21 31 / var(--hud-alpha));
+}
+.gridScroll {
+	overflow: auto;
+	max-width: 100%;
+	scrollbar-width: thin;
+}
+.metrics {
+	--row: 22px;
+	table-layout: fixed;
+	border-spacing: 0;
+	border-collapse: separate;
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+	text-align: left;
+	line-height: 14px;
+}
+.metrics.compact {
+	padding: 0;
+	margin: 0;
+	--row: 18px;
+	font-size: 11px;
+}
+.metrics td,
+.metrics th {
+	height: var(--row);
+	padding: 0 3px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.metrics th {
+	position: sticky;
+	top: 0;
+	background: #202d40;
+	color: var(--muted);
+	font-weight: 500;
+	z-index: 2;
+}
+.metrics tr:nth-child(even) {
+	background: #829bc00d;
+}
+.metrics .current {
+	background: #29817145;
+}
+.metrics .disconnected {
+	color: var(--muted);
+}
+.metrics :is(td, th):first-child {
+	position: sticky;
+	left: 0;
+	z-index: 1;
+	padding-left: 6px;
+}
+.gridScroll.scrolling td:first-child {
+	background: #151d29;
+}
+.gridScroll.scrolling .current td:first-child {
+	background: #133532;
+}
+.metrics th:first-child {
+	z-index: 3;
+}
+.metrics button {
+	border: 0;
+	background: transparent;
+	padding: 0;
+	color: inherit;
+	font: inherit;
+}
+.metrics .current button,
+.normal {
+	color: var(--accent);
+}
+.hudPilot,
+.hudValue,
+.hudParts {
+	display: flex;
+	gap: 3px;
+	align-items: center;
+	min-width: 0;
+}
+.hudPilot button:not(.sortGrip),
+.hudValue > span:not(.hudParts),
+.hudPilot small {
+	display: block;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	text-align: left;
+}
+.hudPilot small,
+.metrics small {
+	font-size: inherit;
+}
+.hudPilot small {
+	flex-shrink: 0;
+	max-width: 48%;
+}
+.hudValue {
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	overflow: hidden;
+}
+.hudValue.counter,
+.hudValue.eta,
+.hudValue.number {
+	display: block;
+	text-overflow: ellipsis;
+	text-align: right;
+}
+.hudValue svg {
+	flex: none;
+}
+.hudValue.progress.normal {
+	color: #81bcff;
+}
+.hudValue progress {
+	accent-color: currentColor;
+	width: 36px;
+	height: 5px;
+	min-width: 8px;
+	flex: 1 1 auto;
+}
+.hudParts {
+	gap: 2px;
+	flex: 1;
+	min-width: min-content;
+}
+.hudValue.segments {
+	min-width: 0;
+}
+.hudValue .part {
+	flex: 1;
+	min-width: 3px;
+	height: 9px;
+	border-radius: 1px;
+	background: currentColor;
+}
+.hudValue .part.inactive {
+	background: transparent;
+	border: 1px solid currentColor;
+}
+.hudValue .part.unknown {
+	background: repeating-linear-gradient(
+		135deg,
+		#8896ac 0 1px,
+		transparent 1px 3px
+	);
+}
+.hudValue .partCount {
+	font-size: 11px;
+}
+.metrics button.resizeColumn {
+	position: absolute;
+	right: 0;
+	top: 0;
+	bottom: 0;
+	width: 6px;
+	border-radius: 0;
+	box-shadow: inset -1px 0 #59718d;
+	cursor: col-resize;
+	touch-action: none;
+}
+.metrics button.sortGrip {
+	padding: 0;
+	margin: 0;
+	height: 14px;
+}
+.hudTools {
+	flex-wrap: wrap;
+}
+.hudTools input[type="range"] {
+	width: 84px;
+}
+.hudValue:not(.metrics *) {
+	min-width: 96px;
+}

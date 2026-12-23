@@ -79,10 +79,18 @@ impl Process {
         .map_err(|_| "请求超时".to_string())?
     }
     pub async fn handshake(&mut self) -> Result<V, String> {
-        let v = self
-            .call(&json!({"type":"describe","protocol_version":1,"request_id":"hello"}))
-            .await?;
+        self.describe(false).await
+    }
+    pub async fn describe(&mut self, legacy: bool) -> Result<V, String> {
+        let mut req = json!({"type":"describe","protocol_version":1,"request_id":"hello"});
+        if !legacy {
+            req["supported_versions"] = json!([2, 1]);
+        }
+        let v = self.call(&req).await?;
         protocol::describe(&v)?;
+        if legacy && v["protocol_version"] != 1 {
+            return Err("旧版握手需要 v1".into());
+        }
         Ok(v)
     }
 }

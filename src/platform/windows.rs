@@ -14,6 +14,9 @@ use windows_capture::{
 use windows_sys::Win32::{
     Foundation::*, Graphics::Dwm::*, System::Threading::*, UI::WindowsAndMessaging::*,
 };
+mod dashboard;
+pub use dashboard::observe_dashboard_resize;
+
 pub fn host_id(window: &tauri::WebviewWindow) -> isize {
     window.hwnd().map_or(0, |h| h.0 as isize)
 }

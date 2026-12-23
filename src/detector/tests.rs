@@ -48,6 +48,40 @@ fn bind(c: &mut Config) {
     }
 }
 #[test]
+fn legacy_widths_and_interactive_sizes() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store(dir.path().into());
+    std::fs::write(
+        dir.path().join("dashboard.toml"),
+        r#"
+schema_version = 1
+geometry = [30, 50, 736, 98]
+columns = [{id="a",width=140},{id="b",width=155}]
+"#,
+    )
+    .unwrap();
+    let mut c = store.load().unwrap();
+    let d = &mut c.dashboard;
+    assert!(d.auto());
+    assert_eq!(d.columns[0].width, 0);
+    assert_eq!(d.columns[1].width, 155);
+    d.columns[0].width = 140;
+    d.manual_resize(420, 110);
+    assert!(!d.auto());
+    assert_eq!(d.geometry, [30, 50, 420, 110]);
+    d.mode = Density::Compact;
+    assert!(d.auto());
+    d.locked = true;
+    d.manual_resize(236, 90);
+    assert!(d.auto());
+    d.locked = false;
+    d.manual_resize(236, 90);
+    assert!(!d.auto());
+    assert_eq!(d.compact_size, [236, 90]);
+    store.save(&c).unwrap();
+    assert_eq!(store.load().unwrap().dashboard, c.dashboard);
+}
+#[test]
 fn config_roundtrip() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store(dir.path().into());
@@ -62,6 +96,20 @@ fn config_roundtrip() {
     }
     bind(&mut c);
     c.dashboard.geometry = vec![-100, 0, 600, 240];
+    let old: Dashboard = toml::from_str(
+        r#"[[columns]]
+id="ratio"
+name="仓库"
+width=155"#,
+    )
+    .unwrap();
+    assert_eq!(old.mode, Density::Standard);
+    assert_eq!(old.opacity, 92);
+    assert_eq!(old.columns[0].width, 155);
+    assert_eq!(old.columns[0].compact_width, 0);
+    c.dashboard.columns = old.columns;
+    c.dashboard.mode = Density::Compact;
+    c.dashboard.compact_size = vec![274, 180];
     c.dashboard.visible = true;
     store.save(&c).unwrap();
     assert_eq!(store.load().unwrap(), c);
@@ -170,6 +218,8 @@ fn calibration_stdio() {
             assert!(l.results[""].calibration.is_some(), "{}", l.error);
             if debug {
                 let record = &l.debug[""];
+                assert_eq!(record["response"]["metrics"].as_array().unwrap().len(), 1);
+                assert_eq!(record["response"]["metrics"][0]["id"], "modules");
                 assert_eq!(record["response"]["metrics"][0]["severity"], "critical");
                 assert_eq!(record["response"]["calibration"]["circles"][0][2], 21.0);
                 assert!(record["response"]["suggestion"]["circles"].is_null());
@@ -189,9 +239,17 @@ fn mock_stdio() {
 }
 async fn mock_session() {
     let d = fixture().registry.detectors.remove(0);
+    let mut legacy = process::Process::start(&d, Live::default()).unwrap();
+    let v1 = legacy.describe(true).await.unwrap();
+    assert_eq!(v1["protocol_version"], 1);
     let mut p = process::Process::start(&d, Live::default()).unwrap();
     let desc = p.handshake().await.unwrap();
-    let mut req = json!({"type":"detect","request_id":"1","image":{"format":"png_base64","width":1,"height":1,"data":image().png()},"params":{"mode":"fixed"}});
+    assert_eq!(desc["protocol_version"], 2);
+    let mut req = json!({"type":"detect","protocol_version":2,"request_id":"1","image":{"format":"png_base64","width":1,"height":1,"data":image().png()},"params":{"mode":"fixed"}});
+    let mut old_req = req.clone();
+    old_req.as_object_mut().unwrap().remove("protocol_version");
+    let old_result = legacy.call(&old_req).await.unwrap();
+    protocol::validate(&v1, &old_result).unwrap();
     let mut v = p.call(&req).await.unwrap();
     protocol::validate(&desc, &v).unwrap();
     v["metrics"][1]["value"] = json!(110);

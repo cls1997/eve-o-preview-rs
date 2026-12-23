@@ -1,3 +1,6 @@
+import { Menu } from "@tauri-apps/api/menu";
+import { LogicalSize, PhysicalSize } from "@tauri-apps/api/dpi";
+import type { CSSProperties } from "react";
 import { GripVertical } from "lucide-react";
 import { useEffect, useState, type PointerEvent } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -14,31 +17,15 @@ import {
 	matrix,
 	useMonitor,
 	type Field,
-	type Metric,
+	columnWidth,
+	dashboardSize,
 	type Status,
 	type Column,
 } from "./monitor";
 import "./monitor.css";
-export function Value({ field, metric }: { field: Field; metric?: Metric }) {
-	if (!metric || metric.severity === "unknown") return <small>未知</small>;
-	const v = metric.value;
-	return (
-		<span
-			className={`metric ${metric.severity || "pending"}`}
-			title={`置信度 ${Math.round(metric.confidence * 100)}%`}
-		>
-			{field.type === "status" && "● "}
-			{field.type === "progress" && (
-				<progress
-					value={Number(v) - Number(field.min)}
-					max={Number(field.max) - Number(field.min)}
-				/>
-			)}
-			{typeof v === "boolean" ? (v ? "是" : "否") : String(v)}
-			{field.unit}
-		</span>
-	);
-}
+import "./hud.css";
+import { Value } from "./HudValue";
+export { Value };
 export function moveSlots<T>(
 	items: T[],
 	slots: number[],
@@ -184,10 +171,60 @@ function useSorting(
 	}
 	return { target, grip };
 }
-function Grid({ m, s }: { m: Model; s: Status }) {
-	const { rows, columns, cells } = matrix(m.config, s);
+function layout(m: Model, s: Status, editing: boolean) {
+	const data = matrix(m.config, s),
+		d = m.config.dashboard,
+		compact = d.mode === "compact";
+	const visible = data.columns
+		.filter((x) => !x.hidden)
+		.map((x) => ({
+			...x,
+			px: Math.max(
+				editing ? 52 : 0,
+				columnWidth(x, data.fields.get(x.id) as Field, compact),
+			),
+		}));
+	const pilot = compact ? 88 : 108;
+	const header = editing || d.header;
+	return {
+		...data,
+		compact,
+		pilot,
+		visible,
+		header,
+		width: pilot + visible.reduce((total, x) => total + x.px, 0),
+		height: (compact ? 18 : 22) * (data.rows.length + Number(header)),
+	};
+}
+function Grid({
+	m,
+	s,
+	editing = false,
+}: {
+	m: Model;
+	s: Status;
+	editing?: boolean;
+}) {
+	const { rows, columns, cells, visible, compact, pilot, width, header } =
+		layout(m, s, editing);
+	function resize(
+		e: PointerEvent<HTMLButtonElement>,
+		x: Column & { px: number },
+	) {
+		const start = e.clientX;
+		const handle = e.currentTarget;
+		handle.setPointerCapture(e.pointerId);
+		handle.onpointerup = (event) => {
+			handle.onpointerup = null;
+			const px = Math.min(900, Math.max(20, x.px + event.clientX - start));
+			void saveWidth(columns, x.id, compact, px);
+		};
+		handle.onpointercancel = () => {
+			handle.onpointerup = null;
+		};
+	}
 	const sort = useSorting(m, rows, columns, true);
-	const visible = columns.filter((x) => !x.hidden);
+
 	if (!rows.length)
 		return (
 			<div className="hint">
@@ -195,23 +232,47 @@ function Grid({ m, s }: { m: Model; s: Status }) {
 			</div>
 		);
 	return (
-		<div className="gridScroll">
-			<table className="metrics" data-sort-root="">
-				<thead>
-					<tr>
-						<th>角色</th>
-						{visible.map((x, i) => (
-							<th
-								{...sort.target("column", i)}
-								style={{ minWidth: x.width, maxWidth: x.width }}
-								key={x.id}
-							>
-								{sort.grip("column", i, x.name)}
-								{x.name}
-							</th>
-						))}
-					</tr>
-				</thead>
+		<div
+			className="gridScroll"
+			onScroll={(e) =>
+				e.currentTarget.classList.toggle(
+					"scrolling",
+					e.currentTarget.scrollLeft > 0,
+				)
+			}
+		>
+			<table
+				className={compact ? "metrics compact" : "metrics"}
+				data-sort-root=""
+				style={{ width }}
+			>
+				<colgroup>
+					<col style={{ width: pilot }} />
+					{visible.map((x) => (
+						<col key={x.id} style={{ width: x.px }} />
+					))}
+				</colgroup>
+				{header && (
+					<thead>
+						<tr>
+							<th>角色</th>
+							{visible.map((x, i) => (
+								<th {...sort.target("column", i)} title={x.name} key={x.id}>
+									{editing && sort.grip("column", i, x.name)}
+									{x.name}
+									{editing && !m.config.dashboard.locked && (
+										<button
+											className="resizeColumn"
+											type="button"
+											aria-label={`拖动调节列宽 ${x.name}`}
+											onPointerDown={(e) => resize(e, x)}
+										/>
+									)}
+								</th>
+							))}
+						</tr>
+					</thead>
+				)}
 				<tbody>
 					{rows.map((p, i) => {
 						const client = m.clients.find((x) => x.id === p.id && !x.conflict);
@@ -232,20 +293,36 @@ function Grid({ m, s }: { m: Model; s: Status }) {
 							<tr
 								{...sort.target("row", i)}
 								key={p.id}
-								className={m.active === p.id ? "current" : ""}
+								className={
+									m.active === p.id ? "current" : !client ? "disconnected" : ""
+								}
 							>
 								<td>
-									{sort.grip("row", i, p.name)}
-									<button
-										type="button"
-										disabled={!client}
-										onClick={() => action(p.id)}
-									>
-										{p.name}
-									</button>
-									<small>
-										{offline || (problems.length ? "检测器离线" : "")}
-									</small>
+									<div className="hudPilot">
+										{editing && sort.grip("row", i, p.name)}
+										<button
+											type="button"
+											title={
+												p.name +
+												(offline
+													? ` · ${offline}`
+													: problems.length
+														? " · 检测器离线"
+														: "")
+											}
+											disabled={!client}
+											onClick={(e) => {
+												if (!e.altKey) void action(p.id);
+											}}
+										>
+											{p.name}
+										</button>
+										{(offline || problems.length > 0) && (
+											<small title={offline || "检测器离线"}>
+												{compact ? "·" : offline || "检测器离线"}
+											</small>
+										)}
+									</div>
 								</td>
 								{visible.map((col, j) => {
 									const cell = cells.get(p.id)?.get(col.id);
@@ -267,7 +344,6 @@ function Grid({ m, s }: { m: Model; s: Status }) {
 										<td
 											{...sort.target("column", j)}
 											key={col.id}
-											style={{ maxWidth: col.width }}
 											title={
 												reason ||
 												(r?.age != null
@@ -276,9 +352,14 @@ function Grid({ m, s }: { m: Model; s: Status }) {
 											}
 										>
 											{reason ? (
-												<small>{reason}</small>
+												<small>{compact ? "—" : reason}</small>
 											) : (
-												<Value field={field} metric={r?.metrics[field.id]} />
+												<Value
+													compact={compact}
+													show={col.show_value}
+													field={field}
+													metric={r?.metrics[field.id]}
+												/>
 											)}
 										</td>
 									);
@@ -290,6 +371,40 @@ function Grid({ m, s }: { m: Model; s: Status }) {
 			</table>
 		</div>
 	);
+}
+function saveWidth(
+	columns: Column[],
+	id: string,
+	compact: boolean,
+	width: number,
+) {
+	return edit((c) => {
+		if (c.dashboard.locked) return false;
+		const col = c.dashboard.columns.find((x) => x.id === id);
+		const target = col ?? columns.find((x) => x.id === id);
+		if (!target) return false;
+		const next = { ...target, [compact ? "compact_width" : "width"]: width };
+		if (col) Object.assign(col, next);
+		else
+			c.dashboard.columns = [
+				...columns.map((x) => (x.id === id ? next : x)),
+				...c.dashboard.columns.filter(
+					(x) => !columns.some((y) => y.id === x.id),
+				),
+			];
+	});
+}
+function enableAutoFit() {
+	return edit((c) => {
+		const d = c.dashboard;
+		if (d.mode === "compact") d.compact_auto_fit = true;
+		else d.auto_fit = true;
+	});
+}
+function toggleMode() {
+	return edit((c) => {
+		c.dashboard.mode = c.dashboard.mode === "compact" ? "standard" : "compact";
+	});
 }
 function Controls({ m, s }: { m: Model; s: Status }) {
 	const d = m.config.dashboard;
@@ -314,6 +429,111 @@ function Controls({ m, s }: { m: Model; s: Status }) {
 		</>
 	);
 }
+function Floating({ m, s, message }: { m: Model; s: Status; message: string }) {
+	const d = m.config.dashboard;
+	const [editMode, setEditMode] = useState(false);
+	const editing = editMode && !d.locked;
+	const grid = layout(m, s, editing);
+	const { manual, width, height } = dashboardSize(
+		d,
+		grid.width,
+		grid.height,
+		grid.rows.length > 0,
+	);
+	const ready =
+		manual ||
+		m.config.links.bindings.every(
+			(b) =>
+				!m.config.registry.detectors.some(
+					(x) => x.id === b.detector_id && x.enabled,
+				) ||
+				s.health[b.detector_id]?.description ||
+				s.health[b.detector_id]?.error ||
+				s.errors[b.id],
+		);
+	const [dpi, setDpi] = useState(window.devicePixelRatio);
+	useEffect(() => {
+		const resize = () => setDpi(window.devicePixelRatio);
+		window.addEventListener("resize", resize);
+		return () => window.removeEventListener("resize", resize);
+	}, []);
+	useEffect(() => {
+		if (!ready || dpi <= 0) return;
+		const size = manual
+			? new PhysicalSize(width, height)
+			: new LogicalSize(width, height);
+		void getCurrentWindow().setSize(size).catch(report);
+	}, [width, height, manual, ready, dpi]);
+	useEffect(() => {
+		if (d.locked) setEditMode(false);
+	}, [d.locked]);
+	async function menu() {
+		const popup = await Menu.new({
+			items: [
+				{
+					text: grid.compact ? "切换到 A 标准紧凑" : "切换到 C 极限紧凑",
+					action: () => void toggleMode(),
+				},
+				{
+					text: manual ? "适应内容（恢复自动）" : "适应内容（自动）",
+					enabled: manual,
+					action: () => void enableAutoFit(),
+				},
+				{
+					text: d.header ? "隐藏表头" : "显示表头",
+					action: () =>
+						void edit((c) => {
+							c.dashboard.header = !d.header;
+						}),
+				},
+				{
+					text: editing ? "退出编辑" : "编辑排序和列宽",
+					enabled: !d.locked,
+					action: () => setEditMode(!editing),
+				},
+				{
+					text: d.locked ? "解锁面板" : "锁定面板",
+					action: () =>
+						void edit((c) => {
+							c.dashboard.locked = !d.locked;
+						}),
+				},
+				{
+					text: s.paused ? "恢复监控" : "暂停监控",
+					action: () => void command("pause").catch(report),
+				},
+				{ text: "隐藏面板", action: () => void action("dashboard") },
+			],
+		});
+		try {
+			await popup.popup();
+		} finally {
+			await popup.close();
+		}
+	}
+	return (
+		<div
+			role="application"
+			aria-label="状态监控"
+			className="board"
+			style={{ "--hud-alpha": d.opacity / 100 } as CSSProperties}
+			onContextMenu={(e) => {
+				e.preventDefault();
+				void menu().catch(report);
+			}}
+			onPointerDownCapture={(e) => {
+				if (e.altKey && e.button === 0 && !d.locked) {
+					e.preventDefault();
+					e.stopPropagation();
+					void getCurrentWindow().startDragging().catch(report);
+				}
+			}}
+		>
+			{message && <small>{message}</small>}
+			<Grid m={m} s={s} editing={editing} />
+		</div>
+	);
+}
 export default function Dashboard() {
 	const { model: m, message } = useApp();
 	const s = useMonitor();
@@ -323,30 +543,14 @@ export default function Dashboard() {
 		const id = setInterval(read, 400);
 		return () => clearInterval(id);
 	}, []);
-	if (!m) return null;
-	return (
-		<div className="board">
-			<div className="line">
-				<strong
-					className="grow"
-					onPointerDown={(e) => {
-						if (e.button === 0 && !m.config.dashboard.locked)
-							void getCurrentWindow().startDragging().catch(report);
-					}}
-				>
-					状态监控
-				</strong>
-				<Controls m={m} s={s} />
-			</div>
-			{message && <small>{message}</small>}
-			<Grid m={m} s={s} />
-		</div>
-	);
+	return m ? <Floating m={m} s={s} message={message} /> : null;
 }
 export function DashboardSettings({ m }: { m: Model }) {
 	const s = useMonitor();
 	const [tab, setTab] = useState(0);
-	const { rows, columns } = matrix(m.config, s);
+	const { rows, columns, fields } = matrix(m.config, s);
+	const d = m.config.dashboard,
+		compact = d.mode === "compact";
 	const sort = useSorting(m, rows, columns, false);
 	const save = (next: Column[]) =>
 		edit((c) => {
@@ -357,20 +561,81 @@ export function DashboardSettings({ m }: { m: Model }) {
 		});
 	return (
 		<>
-			<div className="line tools">
+			<div className="line tools hudTools">
 				<Controls m={m} s={s} />
+				<button
+					type="button"
+					disabled={compact ? d.compact_auto_fit : d.auto_fit}
+					onClick={enableAutoFit}
+				>
+					{(compact ? d.compact_auto_fit : d.auto_fit)
+						? "自动适应中"
+						: "恢复自动适应"}
+				</button>
+				<button type="button" onClick={toggleMode}>
+					{compact ? "C 极限紧凑" : "A 标准紧凑"} ⇄
+				</button>
+				<label>
+					<input
+						type="checkbox"
+						checked={d.header}
+						onChange={() =>
+							edit((c) => {
+								c.dashboard.header = !d.header;
+							})
+						}
+					/>
+					表头
+				</label>
+				<label>
+					背景 {d.opacity}%
+					<input
+						type="range"
+						key={d.opacity}
+						min={0}
+						max={100}
+						defaultValue={d.opacity}
+						onPointerUp={(e) => {
+							const v = +e.currentTarget.value;
+							void edit((c) => {
+								c.dashboard.opacity = v;
+							});
+						}}
+						onBlur={(e) => {
+							const v = +e.currentTarget.value;
+							if (v !== d.opacity)
+								void edit((c) => {
+									c.dashboard.opacity = v;
+								});
+						}}
+					/>
+				</label>
+				<button
+					type="button"
+					disabled={d.locked}
+					onClick={() =>
+						save(
+							columns.map((x) => ({
+								...x,
+								[compact ? "compact_width" : "width"]: 0,
+							})),
+						)
+					}
+				>
+					恢复推荐列宽
+				</button>
 				<span className="grow" />
 				<small className={s.paused ? "warning" : "normal"}>
 					{s.paused ? "监控已暂停" : "监控已开启"}
 				</small>
 			</div>
 			<div className="panel">
-				<Grid m={m} s={s} />
+				<Grid m={m} s={s} editing={!d.locked} />
 			</div>
 			<small>
 				{m.config.dashboard.locked
 					? "面板已锁定，解锁后可排序"
-					: "拖动角色名或列名前的手柄排序，也可选中手柄后使用方向键。"}
+					: "浮窗右键打开菜单，Alt + 拖动移动面板。编辑时拖动手柄或按方向键排序，拖动表头右边缘调宽。"}
 			</small>
 			<div className="tabs">
 				{["指标显示", "角色顺序"].map((name, i) => (
@@ -420,19 +685,47 @@ export function DashboardSettings({ m }: { m: Model }) {
 							<input
 								aria-label="列宽"
 								type="number"
-								min={60}
+								disabled={d.locked}
+								key={d.mode + String(x.width) + String(x.compact_width)}
+								min={20}
 								max={900}
-								defaultValue={x.width}
+								defaultValue={columnWidth(
+									x,
+									fields.get(x.id) as Field,
+									compact,
+								)}
 								onBlur={(e) => {
-									if (e.target.validity.valid && +e.target.value !== x.width)
-										void save(
-											columns.map((y) =>
-												y === x ? { ...x, width: +e.target.value } : y,
-											),
-										);
+									if (
+										e.target.validity.valid &&
+										e.target.value &&
+										+e.target.value !==
+											columnWidth(x, fields.get(x.id) as Field, compact)
+									)
+										void saveWidth(columns, x.id, compact, +e.target.value);
 								}}
 							/>{" "}
 							px
+							{!compact &&
+								["counter", "progress", "segments"].includes(
+									(fields.get(x.id) as Field).type,
+								) && (
+									<label>
+										<input
+											type="checkbox"
+											checked={x.show_value !== false}
+											onChange={() =>
+												save(
+													columns.map((y) =>
+														y === x
+															? { ...y, show_value: x.show_value === false }
+															: y,
+													),
+												)
+											}
+										/>
+										附加数值
+									</label>
+								)}
 						</div>
 					))}
 				</div>

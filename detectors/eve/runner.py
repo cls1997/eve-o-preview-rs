@@ -35,8 +35,17 @@ def decode(image):
 
 def handle(req, spec, analyze, references=None):
     rid = req["request_id"]
-    if req["type"] == "describe" and req["protocol_version"] == 1:
-        return dict({"version": "0.1.0", **spec}, type="description", protocol_version=1,
+    version = req.get("protocol_version", 1)
+    if req["type"] == "describe" and 2 in req.get("supported_versions", []):
+        version = 2
+    if version not in (1, 2):
+        raise ValueError("unsupported version")
+    spec = dict(spec)
+    v2 = spec.pop("metrics_v2")
+    if version == 2:
+        spec["metrics"] = v2
+    if req["type"] == "describe":
+        return dict({"version": "0.1.0", **spec}, type="description", protocol_version=version,
                     request_id=rid)
     if req["type"] != "detect":
         raise ValueError("unsupported request")
@@ -52,18 +61,28 @@ def handle(req, spec, analyze, references=None):
         params["debug"] = req.get("debug", False)
     rgb = decode(req["image"])
     if references is not None and req.get("roi_id"):
-        key = (req["roi_id"], rgb.shape)
+        key = (req.get("instance_id", req["roi_id"]), rgb.shape)
         params["reference"] = references.setdefault(key, {})
         references.move_to_end(key)
         if len(references) > 256:
             references.popitem(last=False)
     values, severity = analyze(rgb, **params)
+    state_detail = values.get("state")
+    if version == 2 and state_detail:
+        for field_spec in spec["metrics"]:
+            if field_spec["id"] == "state":
+                values["state"] = next((x["id"] for x in field_spec["states"]
+                                         if x["label"] == state_detail), None)
     metrics = []
     for m in spec["metrics"]:
         value = values.get(m["id"], "" if m["type"] == "status" else 0)
         level = severity if m["id"] in values else "unknown"
+        if version == 2 and (level == "unknown" or value is None):
+            level, value = "unknown", None
         metrics.append(dict(id=m["id"], value=value, severity=level,
                             confidence=0 if level == "unknown" else 1))
+        if version == 2 and m["id"] in ("state", "modules") and state_detail:
+            metrics[-1]["detail"] = state_detail
     result = dict(type="result", status="ok", request_id=rid, metrics=metrics)
     for key in ("calibration", "suggestion"):
         if key in values:
@@ -73,6 +92,7 @@ def handle(req, spec, analyze, references=None):
 
 def serve(spec, analyze):
     references = OrderedDict()
+    version = 1
     for line in sys.stdin.buffer:
         rid = None
         try:
@@ -80,7 +100,11 @@ def serve(spec, analyze):
             if not isinstance(req, dict):
                 raise ValueError("expected object")
             rid = req.get("request_id")
+            if req["type"] == "detect":
+                req["protocol_version"] = version
             result = handle(req, spec, analyze, references)
+            if req["type"] == "describe":
+                version = result["protocol_version"]
         except (ValueError, KeyError, TypeError, OSError, Image.DecompressionBombError) as exc:
             result = dict(type="result", request_id=rid, status="error", error=str(exc))
         print(json.dumps(result, allow_nan=False), flush=True)

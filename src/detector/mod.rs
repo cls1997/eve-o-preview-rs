@@ -220,7 +220,16 @@ async fn run_worker(config: Detector, live: Live) {
 }
 async fn serve(config: &Detector, live: &Live, failures: &mut u32) -> Result<(), String> {
     let mut p = process::Process::start(config, live.clone())?;
-    let desc = p.handshake().await?;
+    let desc = match p.handshake().await {
+        Ok(v) => v,
+        Err(first) => {
+            drop(p);
+            p = process::Process::start(config, live.clone())?;
+            p.describe(true)
+                .await
+                .map_err(|err| format!("{first}；v1 重试失败 {err}"))?
+        }
+    };
     {
         let mut l = live.lock();
         l.description = desc.clone();
@@ -257,6 +266,10 @@ async fn serve(config: &Detector, live: &Live, failures: &mut u32) -> Result<(),
             }
         };
         let mut req = json!({"type":"detect","request_id":crate::pipeline::serial().to_string(),"timestamp_ms":image.timestamp,"roi_id":b.roi_id,"params":params,"image":{"format":"png_base64","width":image.width,"height":image.height,"data":image.png()}});
+        if desc["protocol_version"] == 2 {
+            req["protocol_version"] = json!(2);
+            req["instance_id"] = json!(format!("{}-{}", t.generation, t.debug));
+        }
         {
             let mut l = live.lock();
             let Some(r) = l
@@ -336,10 +349,14 @@ async fn serve(config: &Detector, live: &Live, failures: &mut u32) -> Result<(),
         r.error.clear();
         r.last = Some(Instant::now());
         for metric in response["metrics"].as_array().unwrap() {
-            r.metrics
+            let state = r
+                .metrics
                 .entry(metric["id"].as_str().unwrap().into())
-                .or_default()
-                .update(metric, b.debounce_count);
+                .or_default();
+            state.update(metric, b.debounce_count);
+            if state.current.is_object() {
+                state.current["sample_ms"] = json!(image.timestamp);
+            }
         }
     }
 }

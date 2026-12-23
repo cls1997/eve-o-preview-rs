@@ -9,7 +9,7 @@ from runner import field, integer, runs, serve
 
 SPEC = dict(
     name="EVE Mining",
-    version="0.2.1",
+    version="0.3.0",
     description="首次定位后固定采样圆环。单帧测试可微调并保存。",
     calibration="geometry",
     parameters=[
@@ -24,6 +24,11 @@ SPEC = dict(
         field("active", "运行数", "number", min=0, max=8),
     ],
 )
+
+
+SPEC["metrics_v2"] = [
+    field("modules", "矿枪", "segments", mode="individual", max_segments=8),
+]
 
 
 def markers(rgb):
@@ -163,11 +168,13 @@ def analyze(rgb, count=2, radius=0, white=145, geometry="", debug=False, referen
         core = gray[cy-half:cy+half, cx-half:cx+half]
         icon = gray[np.rint(y+dy[disk]*rad).astype(int), np.rint(x+dx[disk]*rad).astype(int)]
         signature.append(icon)
-        if not blank and (np.mean(core >= 100) < .08 or np.ptp(icon) < 35):
-            return dict(extra, state="疑似遮挡"), "warning"
-        if core.max() < 100 or np.ptp(core) < 50:
+        if blank:
             return dict(extra, state="图标中心对比度不足"), "unknown"
-        flags.append(arc_visible(gray, x, y-rad, rad, white))
+        if (np.mean(core >= 100) < .08 or np.ptp(icon) < 35
+                or core.max() < 100 or np.ptp(core) < 50):
+            flags.append(None)
+        else:
+            flags.append(arc_visible(gray, x, y-rad, rad, white))
     if reference is not None:
         key = json.dumps(circles)
         sample = np.stack(signature)
@@ -175,10 +182,21 @@ def analyze(rgb, count=2, radius=0, white=145, geometry="", debug=False, referen
             # Subtract the global brightness shift before comparing icon structure.
             diff = sample - reference["icons"]
             diff = diff - np.median(diff, axis=1, keepdims=True)
-            if np.any(np.mean(np.abs(diff) > 45, axis=1) > .24):
-                return dict(extra, state="疑似遮挡"), "warning"
-        else:
+            for i in np.flatnonzero(np.mean(np.abs(diff) > 45, axis=1) > .24):
+                flags[i] = None
+        elif None not in flags:
             reference.update(geometry=key, icons=sample)
+    if all(flag is None for flag in flags):
+        return dict(extra, state="疑似遮挡"), "warning"
+    extra["modules"] = [
+        dict(id=str(i), label=f"矿枪 {i}",
+             state="unknown" if on is None else "active" if on else "inactive",
+             confidence=0 if on is None else 1,
+             severity="unknown" if on is None else "normal" if on else "critical")
+        for i, on in enumerate(flags, 1)
+    ]
+    if None in flags:
+        return dict(extra, state="疑似遮挡"), "warning"
     active = sum(flags)
     if active == count:
         return dict(extra, state="全部运行", active=active), "normal"

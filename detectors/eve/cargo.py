@@ -22,6 +22,17 @@ SPEC = dict(
 )
 
 
+SPEC["metrics_v2"] = [
+    SPEC["metrics"][0],
+    field("state", "仓库", "status", states=[
+        dict(id="normal", label="正常", icon="play"),
+        dict(id="near", label="接近满仓", icon="warning"),
+        dict(id="full", label="满仓", icon="stop"),
+        dict(id="covered", label="疑似遮挡", icon="warning"),
+    ]),
+]
+
+
 def analyze(rgb, warning=90, critical=98, empty=6, tolerance=1, blue=16, reference=None):
     if warning > critical:
         return {}, "unknown"

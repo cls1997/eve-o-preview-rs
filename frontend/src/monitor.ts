@@ -8,7 +8,16 @@ export function scopeOf(f: Field, calibration?: string): Scope {
 		? "local"
 		: (f.scope ?? "overridable");
 }
+export type Segment = {
+	id: string;
+	label: string;
+	state: "active" | "inactive" | "unknown";
+	severity: string;
+	confidence: number;
+};
 export type Field = {
+	states?: { id: string; label: string; icon?: string }[];
+	max_segments?: number;
 	scope?: Scope;
 	editor?: string;
 	count_from?: string;
@@ -26,7 +35,9 @@ export type Field = {
 };
 export type Metric = {
 	id: string;
-	value: Scalar;
+	value: Scalar | Segment[] | { current: number; total: number } | null;
+	sample_ms?: number;
+	detail?: string;
 	severity: string;
 	confidence: number;
 };
@@ -62,12 +73,20 @@ export type Column = {
 	id: string;
 	name: string;
 	width: number;
+	compact_width?: number;
+	show_value?: boolean;
 	hidden: boolean;
 };
 export type MonitorConfig = {
 	registry: { detectors: Detector[] };
 	links: { plans: Plan[]; bindings: Binding[] };
 	dashboard: {
+		mode: "standard" | "compact";
+		auto_fit: boolean;
+		compact_auto_fit: boolean;
+		header: boolean;
+		opacity: number;
+		compact_size: number[];
 		order: string[];
 		columns: Column[];
 		visible: boolean;
@@ -121,6 +140,7 @@ export function useMonitor() {
 				const next = await command<Status>("status");
 				if (!stop) set(next);
 			} catch (e) {
+				if (!stop) set({ paused: false, health: {}, values: {}, errors: {} });
 				report(e);
 			} finally {
 				if (!stop) timer = window.setTimeout(poll, 400);
@@ -134,8 +154,42 @@ export function useMonitor() {
 	}, []);
 	return s;
 }
+export function dashboardSize(
+	d: MonitorConfig["dashboard"],
+	width: number,
+	height: number,
+	hasRows: boolean,
+) {
+	const compact = d.mode === "compact";
+	const auto = compact ? d.compact_auto_fit : d.auto_fit;
+	const [w, h] = compact ? d.compact_size : d.geometry.slice(2);
+	if (auto === false && w > 0 && h > 0)
+		return { manual: true, width: w, height: h };
+	return {
+		manual: false,
+		width: Math.max(120, hasRows ? width : 280),
+		height: Math.max(36, hasRows ? height : 70),
+	};
+}
+export function recommended(f: Field, compact: boolean) {
+	const widths: Record<string, number[]> = {
+		counter: [40, 30],
+		progress: [80, 44],
+		status: [64, 20],
+		segments: [64, 48],
+		eta: [60, 44],
+	};
+	if (f.type === "status" && !f.states) return compact ? 56 : 88;
+	return widths[f.type]?.[compact ? 1 : 0] ?? (compact ? 56 : 88);
+}
+export function columnWidth(x: Column, f: Field, compact: boolean) {
+	const stored = compact ? x.compact_width : x.width;
+	const minimum = f.type === "segments" ? (f.max_segments ?? 1) * 5 + 4 : 20;
+	return Math.max(minimum, Math.min(900, stored || recommended(f, compact)));
+}
 export function matrix(c: Config, s: Status) {
-	const cols = new Map<string, Column>(),
+	const fields = new Map<string, Field>(),
+		cols = new Map<string, Column>(),
 		cells = new Map<string, Map<string, { b: Binding; field: Field }>>();
 	const index = (id: string, order: string[]) =>
 		order.includes(id) ? order.indexOf(id) : Infinity;
@@ -157,12 +211,13 @@ export function matrix(c: Config, s: Status) {
 							.find((p) => p.id === b.character_id)
 							?.rois.find((r) => r.id === b.roi_id)?.name || b.id.slice(0, 6)
 					: "");
+			fields.set(id, f);
 			cols.set(
 				id,
 				c.dashboard.columns.find((x) => x.id === id) ?? {
 					id,
 					name: f.label + (suffix ? ` · ${suffix}` : ""),
-					width: 140,
+					width: 0,
 					hidden: false,
 				},
 			);
@@ -172,6 +227,7 @@ export function matrix(c: Config, s: Status) {
 	const order = c.dashboard.columns.map((x) => x.id);
 	return {
 		rows,
+		fields,
 		cells,
 		columns: Array.from(cols.values()).sort(
 			(a, b) => index(a.id, order) - index(b.id, order),

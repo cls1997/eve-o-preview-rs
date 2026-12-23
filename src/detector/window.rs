@@ -22,25 +22,45 @@ pub fn sync(app: &AppHandle, state: &State, monitors: &[Monitor]) -> tauri::Resu
     )
     .title("状态监控")
     .decorations(false)
+    .transparent(true)
     .always_on_top(true)
     .visible(false)
     .focused(false)
     .resizable(!cfg.locked)
-    .min_inner_size(300., 110.)
-    .inner_size(560., 240.)
+    .min_inner_size(120., 36.)
+    .inner_size(416., 110.)
     .build()?;
-    if let [x, y, width, height] = cfg.geometry.as_slice()
-        && *width >= 300
-        && *height >= 110
+    let weak = std::sync::Arc::downgrade(state);
+    crate::platform::observe_dashboard_resize(&w, move |width, height| {
+        if let Some(state) = weak.upgrade() {
+            let mut m = state.data.lock();
+            if !m.config.dashboard.locked && width > 0 && height > 0 {
+                m.config.dashboard.manual_resize(width, height);
+                m.changed();
+            }
+        }
+    })?;
+    if let [x, y, ..] = cfg.geometry.as_slice()
         && monitors.iter().any(|m| {
             let a = m.work_area();
             *x >= a.position.x
                 && *y >= a.position.y
-                && x.saturating_add(160) < a.position.x + a.size.width as i32
-                && y.saturating_add(40) < a.position.y + a.size.height as i32
+                && x.saturating_add(100) < a.position.x + a.size.width as i32
+                && y.saturating_add(30) < a.position.y + a.size.height as i32
         })
     {
-        w.set_size(PhysicalSize::new(*width as u32, *height as u32))?;
+        let size = if cfg.mode == crate::storage::Density::Compact {
+            cfg.compact_size.as_slice()
+        } else {
+            &cfg.geometry[2..]
+        };
+        if !cfg.auto()
+            && let [width, height] = size
+            && *width >= 120
+            && *height >= 36
+        {
+            w.set_size(PhysicalSize::new(*width as u32, *height as u32))?;
+        }
         w.set_position(PhysicalPosition::new(*x, *y))?;
     }
     w.show()

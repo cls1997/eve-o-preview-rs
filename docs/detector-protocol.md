@@ -1,4 +1,44 @@
-# Detector 协议 v1
+# Detector 协议 v1 / v2
+
+## 版本协商
+
+主程序先发送下列请求。新版检测器选择共同支持的最高版本，返回对应 protocol_version 和本进程使用的声明。只理解 v1 的检测器可忽略 supported_versions。首次握手失败时主程序释放旧进程，重启后仅重试一次原始 v1 请求。普通检测错误不触发降级。
+
+```json
+{"type":"describe","protocol_version":1,"supported_versions":[2,1],"request_id":"hello"}
+```
+
+v2 继续使用下文的 JSON Lines、图像、参数、标定和结果封装。detect 额外携带 protocol_version 为 2 和不透明字符串 instance_id。按 instance_id 隔离画面参考缓存，调试和正式检测各自独立，不根据 roi_id 跨角色共享。不要解析实例 ID。timestamp_ms 为原始采样时刻。
+
+## v2 指标
+
+```json
+{"type":"description","request_id":"hello","protocol_version":2,"name":"HUD","version":"2.0","parameters":[],"metrics":[
+  {"id":"active","label":"运行数","type":"counter","min":0,"max":8},
+  {"id":"modules","label":"矿枪","type":"segments","mode":"individual","max_segments":8},
+  {"id":"slots","label":"数量","type":"segments","mode":"count","max_segments":5},
+  {"id":"ratio","label":"容量","type":"progress","min":0,"max":100,"unit":"%"},
+  {"id":"state","label":"状态","type":"status","states":[{"id":"running","label":"运行中","icon":"play"}]},
+  {"id":"remaining","label":"剩余","type":"eta"}
+]}
+```
+
+示例为便于阅读已换行，实际发送时每条消息占一行。结果仍须为每个指标返回 id、value、severity 和 confidence。可附加纯文本 detail。未知值允许使用 severity 为 unknown 的 null。v1 的 number、text、boolean 和 progress 保持原义。
+
+| 类型 | 结果 value |
+|---|---|
+| counter | 非负安全整数，min 和 max 可选且包含边界 |
+| progress | 按原始上下限归一化，严重程度由检测器提供 |
+| status | states 中唯一 ID 的字符串。内置图标 play、pause、stop、warning、unknown，其余回退圆点 |
+| segments / count | `{"current":3,"total":5}`，均为整数，0 ≤ current ≤ total ≤ max_segments，total 为正 |
+| segments / individual | 按固定顺序传非空对象数组。每格含唯一稳定 id、label、state、severity、confidence。state 为 active、inactive 或 unknown |
+| eta | 非负安全整数毫秒。按采样时间扣减，过期、停用或失败时停止。只有检测器返回 0 才显示完成 |
+
+两种分段模式的 max_segments 均为 1～32。整体低置信度或未知清空全列对应单元格。独立分段按 ID 分别防抖，单格未知或置信度低于 0.5 立即清空该格。数值实时更新，离散状态和严重程度按关联防抖。
+
+```json
+{"id":"modules","severity":"warning","confidence":1,"value":[{"id":"1","label":"矿枪 1","state":"active","severity":"normal","confidence":1},{"id":"2","label":"矿枪 2","state":"unknown","severity":"unknown","confidence":0}]}
+```
 
 ## 可选的圆环标定
 
@@ -16,7 +56,7 @@
 
 ## 能力声明
 
-主程序在每次启动时发送
+原始 v1 握手请求如下
 
 ```json
 {"type":"describe","protocol_version":1,"request_id":"hello"}

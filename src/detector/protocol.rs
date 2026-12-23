@@ -4,6 +4,73 @@ use std::collections::HashSet;
 pub fn array<'a>(v: &'a V, key: &str) -> Result<&'a Vec<V>, String> {
     v[key].as_array().ok_or_else(|| format!("缺少数组 {key}"))
 }
+fn quality(m: &V) -> bool {
+    matches!(
+        m["severity"].as_str(),
+        Some("normal" | "warning" | "critical" | "info" | "unknown")
+    ) && matches!(m["confidence"].as_f64(),Some(x) if (0.0..=1.).contains(&x))
+}
+fn unique_items(v: &V, check: impl Fn(&V) -> bool) -> bool {
+    let mut ids = HashSet::new();
+    v.as_array().is_some_and(|a| {
+        !a.is_empty()
+            && a.iter().all(|x| {
+                x["id"]
+                    .as_str()
+                    .is_some_and(|id| !id.trim().is_empty() && ids.insert(id))
+                    && x["label"].is_string()
+                    && check(x)
+            })
+    })
+}
+fn v2_field(t: &V, kind: &str) -> bool {
+    match kind {
+        "counter" => ["min", "max"]
+            .iter()
+            .all(|k| t[*k].is_null() || safe_integer(&t[*k])),
+        "eta" | "progress" | "text" | "boolean" | "number" => true,
+        "status" => unique_items(&t["states"], |x| {
+            x["icon"].is_null() || x["icon"].is_string()
+        }),
+        "segments" => {
+            matches!(t["mode"].as_str(), Some("individual" | "count"))
+                && matches!(t["max_segments"].as_u64(), Some(1..=32))
+        }
+        _ => false,
+    }
+}
+fn safe_integer(v: &V) -> bool {
+    v.as_u64().is_some_and(|x| x <= 9_007_199_254_740_991)
+}
+fn valid_v2(t: &V, v: &V) -> bool {
+    match t["type"].as_str().unwrap_or_default() {
+        "status" => t["states"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|x| x["id"] == *v)),
+        "counter" => {
+            safe_integer(v)
+                && v.as_u64() >= Some(t["min"].as_u64().unwrap_or(0))
+                && v.as_u64() <= Some(t["max"].as_u64().unwrap_or(u64::MAX))
+        }
+        "eta" => safe_integer(v),
+        "segments" => {
+            let max = t["max_segments"].as_u64().unwrap_or(0);
+            if t["mode"] == "count" {
+                matches!((v["current"].as_u64(),v["total"].as_u64()),(Some(c),Some(n)) if n>0 && n<=max && c<=n)
+            } else {
+                v.as_array().is_some_and(|a| a.len() <= max as usize)
+                    && unique_items(v, |x| {
+                        quality(x)
+                            && matches!(
+                                x["state"].as_str(),
+                                Some("active" | "inactive" | "unknown")
+                            )
+                    })
+            }
+        }
+        _ => valid(t, v),
+    }
+}
 fn valid(t: &V, v: &V) -> bool {
     match t["type"].as_str().unwrap_or_default() {
         "enum" => {
@@ -24,7 +91,7 @@ fn valid(t: &V, v: &V) -> bool {
 }
 pub fn describe(v: &V) -> Result<(), String> {
     if v["type"] != "description"
-        || v["protocol_version"] != 1
+        || !matches!(v["protocol_version"].as_u64(), Some(1 | 2))
         || !v["name"].is_string()
         || !v["version"].is_string()
         || (!v["description"].is_null() && !v["description"].is_string())
@@ -49,7 +116,11 @@ pub fn describe(v: &V) -> Result<(), String> {
                 ["number", "integer", "string", "boolean", "enum"].contains(&kind)
                     && valid(t, &t["default"])
             } else {
-                ["number", "progress", "status", "text", "boolean"].contains(&kind)
+                if v["protocol_version"] == 2 {
+                    v2_field(t, kind)
+                } else {
+                    ["number", "progress", "status", "text", "boolean"].contains(&kind)
+                }
             };
             if !allowed
                 || id.is_empty()
@@ -123,12 +194,14 @@ pub fn validate(desc: &V, v: &V) -> Result<(), String> {
             .iter()
             .find(|m| m["id"] == t["id"])
             .ok_or("指标缺失")?;
-        if !valid(t, &m["value"])
-            || !matches!(
-                m["severity"].as_str(),
-                Some("normal" | "warning" | "critical" | "info" | "unknown")
-            )
-            || !matches!(m["confidence"].as_f64(),Some(x) if (0.0..=1.).contains(&x))
+        let ok = if desc["protocol_version"] == 2 {
+            (m["severity"] == "unknown" && m["value"].is_null()) || valid_v2(t, &m["value"])
+        } else {
+            valid(t, &m["value"])
+        };
+        if !ok
+            || !quality(m)
+            || (desc["protocol_version"] == 2 && !m["detail"].is_null() && !m["detail"].is_string())
         {
             return Err("指标值或置信度无效".into());
         }
@@ -139,6 +212,7 @@ pub fn validate(desc: &V, v: &V) -> Result<(), String> {
 pub struct Metric {
     pub current: V,
     candidate: V,
+    parts: std::collections::HashMap<String, Metric>,
     pub hits: u32,
 }
 impl Metric {
@@ -147,7 +221,37 @@ impl Metric {
             *self = Self::default();
             return;
         }
-        let numeric = m["value"].is_number();
+        if let Some(items) = m["value"].as_array() {
+            let mut parts = std::collections::HashMap::new();
+            let mut output = Vec::new();
+            self.hits = 0;
+            for item in items {
+                let id = item["id"].as_str().unwrap_or_default();
+                let mut part = self.parts.remove(id).unwrap_or_default();
+                let mut sample = item.clone();
+                sample["value"] = item["state"].clone();
+                if sample["state"] == "unknown" {
+                    sample["severity"] = json!("unknown");
+                }
+                part.update(&sample, n);
+                self.hits = self.hits.max(part.hits);
+                let mut confirmed = part.current.clone();
+                if confirmed.is_null() {
+                    confirmed = item.clone();
+                    confirmed["state"] = json!("unknown");
+                    confirmed["severity"] = json!("unknown");
+                    confirmed["confidence"] = json!(0);
+                }
+                confirmed.as_object_mut().unwrap().remove("value");
+                output.push(confirmed);
+                parts.insert(id.to_owned(), part);
+            }
+            self.parts = parts;
+            self.current = m.clone();
+            self.current["value"] = V::Array(output);
+            return;
+        }
+        let numeric = m["value"].is_number() || m["value"].is_object();
         let key = |x: &V| {
             if numeric {
                 x["severity"].clone()
@@ -173,6 +277,39 @@ impl Metric {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn v2_bounds_and_independent_slots() {
+        for kind in ["counter", "eta"] {
+            let t = json!({"type":kind});
+            assert!(valid_v2(&t, &json!(0)));
+            for invalid in [json!(-1), json!(0.5), json!(9_007_199_254_740_992_u64)] {
+                assert!(!valid_v2(&t, &invalid));
+            }
+        }
+        let mut t = json!({"type":"segments","mode":"count","max_segments":32});
+        assert!(valid_v2(&t, &json!({"current":0,"total":32})));
+        assert!(!valid_v2(&t, &json!({"current":3,"total":2})));
+        assert!(!valid_v2(&t, &json!({"current":0,"total":33})));
+        t["mode"] = json!("individual");
+        let mut m = json!({"severity":"normal","confidence":1,"value":[
+            {"id":"left","label":"左","state":"active","severity":"normal","confidence":1},
+            {"id":"right","label":"右","state":"inactive","severity":"critical","confidence":1}
+        ]});
+        assert!(valid_v2(&t, &m["value"]));
+        let mut state = Metric::default();
+        state.update(&m, 2);
+        m["value"][1]["confidence"] = json!(0.1);
+        state.update(&m, 2);
+        assert_eq!(state.current["value"][0]["state"], "active");
+        assert_eq!(state.current["value"][1]["state"], "unknown");
+        m["value"][0]["state"] = json!("inactive");
+        state.update(&m, 2);
+        assert_eq!(state.current["value"][0]["state"], "active");
+        state.update(&m, 2);
+        assert_eq!(state.current["value"][0]["state"], "inactive");
+        m["value"][1]["id"] = json!("left");
+        assert!(!valid_v2(&t, &m["value"]));
+    }
     #[test]
     fn debounce() {
         let mut state = Metric::default();

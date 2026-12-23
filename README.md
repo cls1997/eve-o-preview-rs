@@ -44,9 +44,11 @@ pnpm --dir frontend tauri build --bundles nsis
 
 在「检测器管理」注册可信的本地进程，在「ROI 设置」关联区域，再到「状态监控」显示独立置顶面板。隐藏预览或面板后检测继续运行，可单独暂停。升级默认不启动检测器。
 
-本版提供独立的 Python uv Mock，便于验证交互。安装包不含 Python 和实际游戏识别算法。详见[接入指南](docs/detector-development.md)和[协议 v1](docs/detector-protocol.md)。新增 detectors.toml、bindings.toml 和 dashboard.toml。
+本版提供独立的 Python uv Mock，便于验证交互。安装包不含 Python 和实际游戏识别算法。详见[接入指南](docs/detector-development.md)和[协议 v1 / v2](docs/detector-protocol.md)。新增 detectors.toml、bindings.toml 和 dashboard.toml。
 
-解锁状态监控面板后，拖动角色名前的手柄上下排序，拖动指标标题前的手柄左右排序。也可在「状态监控」设置列表内上下拖动，或聚焦手柄后按对应方向键。顺序自动保存，锁定后两处均禁止排序。
+右键浮窗可手动切换 [A 标准紧凑](docs/hud-standard.svg) 和 [C 极限紧凑](docs/hud-compact.svg)，也可显示表头、适应内容、锁定或暂停。Alt + 拖动移动浮窗，单击角色名切窗，悬停指标查看详情。两种布局默认持续适应内容，锁定也生效。拖动窗口边缘后仅当前布局改为手动尺寸，右键选择「适应内容（恢复自动）」即可恢复。旧配置中 140 px 的标准列宽会一次性重置为推荐宽度。
+
+解锁并从右键菜单进入编辑模式后，拖动角色名前的手柄上下排序，拖动指标标题前的手柄左右排序。也可在「状态监控」设置列表内上下拖动，或聚焦手柄后按对应方向键。顺序自动保存，锁定后两处均禁止排序。
 
 [矿枪和舰船仓库检测器](docs/eve-detectors.md)使用独立的 Python 环境，可分别注册到现有面板。矿枪检测器统计白色循环弧，仓库检测器估算容量条已用百分比。
 

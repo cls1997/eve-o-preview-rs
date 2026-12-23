@@ -159,6 +159,16 @@ class TestEve(unittest.TestCase):
                 self.assertAlmostEqual(result["ratio"], expected, delta=1)
                 self.assertEqual(level, severity)
 
+    def test_local_obstruction(self):
+        pixels = modules([True, False])
+        data, _ = mining.analyze(pixels)
+        geometry = json.dumps(data["calibration"])
+        pixels[:, 54:] = 50
+        data, level = mining.analyze(pixels, geometry=geometry)
+        self.assertEqual(level, "warning")
+        self.assertNotIn("active", data)
+        self.assertEqual([x["state"] for x in data["modules"]], ["active", "unknown"])
+
     def test_transport(self):
         for module, pixels in [(mining, modules([True, False])), (cargo, bar(89))]:
             spec = module.SPEC
@@ -178,6 +188,22 @@ class TestEve(unittest.TestCase):
             states = {m["id"]:m["severity"] for m in blocked["metrics"]}
             self.assertEqual(states.pop("state"), "warning")
             self.assertEqual(list(states.values()), ["unknown"])
+            hello2 = runner.handle(dict(type="describe", protocol_version=1,
+                                        supported_versions=[2, 1], request_id="d"),
+                                   spec, module.analyze)
+            self.assertEqual(hello2["protocol_version"], 2)
+            reply2 = runner.handle(dict(req, protocol_version=2), spec, module.analyze)
+            values = {m["id"]: m["value"] for m in reply2["metrics"]}
+            if module is cargo:
+                self.assertEqual(values["state"], "normal")
+            else:
+                self.assertEqual(list(values), ["modules"])
+                self.assertEqual([f["type"] for f in hello2["metrics"]], ["segments"])
+                hidden = runner.handle(dict(req, protocol_version=2), spec,
+                                       lambda *_a, **_kw: ({"state": "疑似遮挡"}, "warning"))
+                self.assertIsNone(hidden["metrics"][0]["value"])
+                self.assertEqual(hidden["metrics"][0]["detail"], "疑似遮挡")
+                self.assertEqual([x["state"] for x in values["modules"]], ["active", "inactive"])
             image["width"] += 1
             with self.assertRaises(ValueError):
                 runner.handle(req, spec, module.analyze)

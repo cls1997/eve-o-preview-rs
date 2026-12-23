@@ -3,7 +3,9 @@ use serde::Serialize;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use windows::{Desktop, Job, Thumbnail, follow_label, host_id, set_label};
+pub use windows::{
+    Desktop, Job, Thumbnail, follow_label, host_id, observe_dashboard_resize, set_label,
+};
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Source {
     pub id: String,

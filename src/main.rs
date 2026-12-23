@@ -118,17 +118,19 @@ fn main() {
                         m.config.dashboard.visible = false;
                         m.changed();
                     }
-                    tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
-                        if let (Ok(p), Ok(s)) = (w.outer_position(), w.inner_size())
-                            && s.width > 0
-                            && s.height > 0
+                    tauri::WindowEvent::Moved(_) => {
+                        if let Ok(p) = w.outer_position()
                             && p.x > -30000
+                            && w.is_visible().unwrap_or(false)
                         {
                             let state = w.state::<State>();
                             let mut m = state.data.lock();
-                            m.config.dashboard.geometry =
-                                vec![p.x, p.y, s.width as i32, s.height as i32];
-                            m.changed();
+                            let d = &mut m.config.dashboard;
+                            if !d.geometry.starts_with(&[p.x, p.y]) {
+                                d.geometry.resize(4, 0);
+                                d.geometry[..2].copy_from_slice(&[p.x, p.y]);
+                                m.changed();
+                            }
                         }
                     }
                     _ => {}

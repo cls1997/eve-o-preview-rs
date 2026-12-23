@@ -122,10 +122,43 @@ model!(Links{plans:Vec<DetectionPlan>=vec![],bindings:Vec<Binding>=vec![]});
 model!(Column {
     id: String = String::new(),
     name: String = String::new(),
-    width: u32 = 140,
+    width: u32 = 0,
+    compact_width: u32 = 0,
+    show_value: bool = true,
     hidden: bool = false
 });
-model!(Dashboard{columns:Vec<Column>=vec![],order:Vec<String>=vec![],locked:bool=false,visible:bool=false,geometry:Vec<i32>=vec![]});
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Density {
+    #[default]
+    Standard,
+    Compact,
+}
+model!(Dashboard{auto_fit:bool=true,compact_auto_fit:bool=true,mode:Density=Density::Standard,header:bool=false,opacity:u8=92,compact_size:Vec<i32>=vec![],columns:Vec<Column>=vec![],order:Vec<String>=vec![],locked:bool=false,visible:bool=false,geometry:Vec<i32>=vec![]});
+impl Dashboard {
+    pub fn auto(&self) -> bool {
+        match self.mode {
+            Density::Standard => self.auto_fit,
+            Density::Compact => self.compact_auto_fit,
+        }
+    }
+    pub fn manual_resize(&mut self, width: i32, height: i32) {
+        if self.locked || width <= 0 || height <= 0 {
+            return;
+        }
+        match self.mode {
+            Density::Standard => {
+                self.auto_fit = false;
+                self.geometry.resize(4, 0);
+                self.geometry[2..].copy_from_slice(&[width, height]);
+            }
+            Density::Compact => {
+                self.compact_auto_fit = false;
+                self.compact_size = vec![width, height];
+            }
+        }
+    }
+}
 model!(Config {
     registry: Registry = Registry::default(),
     links: Links = Links::default(),
@@ -170,6 +203,9 @@ impl Config {
         }
     }
     pub fn validate(&self) -> Result<(), Error> {
+        if self.dashboard.opacity > 100 {
+            return Err(Error::Invalid);
+        }
         let s = &self.settings;
         let mut ids = HashSet::new();
         let good = |id: &str| {
@@ -394,6 +430,20 @@ impl Store {
             layouts: get!("layouts"),
             hotkeys: get!("hotkeys"),
         };
+        // Old versions saved the same 140 px default for every metric.
+        // Only migrate once so a newly chosen width of 140 remains valid.
+        if let Ok(text) = std::fs::read_to_string(path("dashboard"))
+            && toml::from_str::<toml::Value>(&text)
+                .map_err(|e| e.to_string())?
+                .get("auto_fit")
+                .is_none()
+        {
+            for column in &mut c.dashboard.columns {
+                if column.width == 140 {
+                    column.width = 0;
+                }
+            }
+        }
         if let Ok(text) = std::fs::read_to_string(path("settings")) {
             let value: toml::Value = toml::from_str(&text).map_err(|e| e.to_string())?;
             if let Some(l) = value.get("layout")

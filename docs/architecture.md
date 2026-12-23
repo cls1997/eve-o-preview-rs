@@ -232,7 +232,7 @@ current 指上次保存或加载的方案。工作布局单独保存，修改后
 
 ## 通用监控
 
-检测器以独立进程注册，启动时通过[协议 v1](detector-protocol.md)声明参数与指标。每个关联按角色 ID、ROI 实例 ID 和检测器 ID 选择输入和处理程序。指标按关联 ID 与指标 ID 隔离。每个进程串行消费各关联的最新任务。16×16 灰度采样与上次送检样本计算均方误差，阈值为零时不跳过。默认每 500 毫秒采样，静默心跳 10 秒。调试图片仅暂存于内存。
+检测器以独立进程注册，启动时通过[协议 v1 / v2](detector-protocol.md)声明参数与指标。每个关联按角色 ID、ROI 实例 ID 和检测器 ID 选择输入和处理程序。指标按关联 ID 与指标 ID 隔离。每个进程串行消费各关联的最新任务。16×16 灰度采样与上次送检样本计算均方误差，阈值为零时不跳过。默认每 500 毫秒采样，静默心跳 10 秒。调试图片仅暂存于内存。
 
 面板独立于预览布局。列由检测器 ID、指标 ID、别名组合，重复列追加关联 ID。全局暂停捕获也会暂停检测，面板暂停只影响检测。已有七份配置无需迁移，缺少以下文件时自动使用空注册表、空关联和隐藏面板。
 
@@ -287,11 +287,19 @@ ratio = 80.5
 
 ### dashboard.toml
 
+默认 standard，compact 为极限紧凑。两者共用角色、位置、列顺序、显隐和表头。geometry 前两项是桌面物理位置，后两项为 A 的物理尺寸，compact_size 为 C 的物理尺寸。两种模式默认持续适应可见行列和表头，最小逻辑尺寸 120 × 36。仅在原生窗口收到 WM_SIZING 并结束交互后保存该模式的手动尺寸，移动和程序缩放不退出自动模式。旧配置缺少 auto_fit 时将标准列宽 140 迁移为 0，写回后不再迁移。opacity 是背景不透明度百分比。每列的 width 沿用旧版 A 列宽，compact_width 保存 C 列宽，0 表示采用类型推荐值。show_value 控制 A 模式的附加数值。
+
 ```toml
 schema_version = 1
 visible = false
 locked = false
-geometry = [80, 100, 560, 240]
+mode = "standard"
+auto_fit = true
+compact_auto_fit = true
+header = false
+opacity = 92
+geometry = [80, 100, 416, 220]
+compact_size = [274, 180]
 order = ["pilot-a"]
 columns = []
 ```
