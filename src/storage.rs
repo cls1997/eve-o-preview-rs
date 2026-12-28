@@ -105,8 +105,24 @@ model!(Layout {
     x: i32 = 0,
     y: i32 = 0,
     width: u32 = 320,
-    locked: bool = false
+    locked: bool = false,
+    unlocked: bool = false
 });
+impl Layout {
+    pub fn effective_locked(&self, global: bool) -> bool {
+        self.locked || (global && !self.unlocked)
+    }
+
+    pub fn set_locked(&mut self, locked: bool) {
+        self.locked = locked;
+        self.unlocked = !locked;
+    }
+
+    pub fn inherit_lock(&mut self) {
+        self.locked = false;
+        self.unlocked = false;
+    }
+}
 model!(Layouts{overlays:Vec<Layout>=vec![]});
 model!(Account{id:String=String::new(),name:String=String::new(),members:Vec<String>=vec![],shortcut:String=String::new()});
 model!(Keys{accounts:Vec<Account>=vec![],global:BTreeMap<String,String>=BTreeMap::new(),characters:BTreeMap<String,String>=BTreeMap::new()});
@@ -515,6 +531,26 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn local_lock_precedes_global_across_reload() {
+        let mut layout: Layout = toml::from_str("locked = false").unwrap();
+        assert!(!layout.effective_locked(false));
+        assert!(layout.effective_locked(true));
+        let legacy: Layout = toml::from_str("locked = true").unwrap();
+        assert!(legacy.effective_locked(false));
+        for expected in [false, true] {
+            layout.set_locked(expected);
+            layout = toml::from_str(&toml::to_string(&layout).unwrap()).unwrap();
+            assert_eq!(layout.effective_locked(true), expected);
+            assert_eq!(layout.effective_locked(false), expected);
+            let mut inherited = layout.clone();
+            inherited.inherit_lock();
+            let restored: Layout = toml::from_str(&toml::to_string(&inherited).unwrap()).unwrap();
+            assert_eq!(restored, Layout::default());
+            assert!(restored.effective_locked(true));
+            assert!(!restored.effective_locked(false));
+        }
+    }
 
     #[test]
     fn shared_plan_keeps_local_calibration_and_overrides() {
@@ -619,7 +655,11 @@ mod tests {
             .skip(1)
         {
             if let Some((name, s)) = part.split_once("\n\n```toml\n") {
-                std::fs::write(dir.path().join(name), s.split("```").next().unwrap()).unwrap();
+                std::fs::write(
+                    dir.path().join(name.lines().next().unwrap()),
+                    s.split("```").next().unwrap(),
+                )
+                .unwrap();
             }
         }
         let c = store.load().unwrap();

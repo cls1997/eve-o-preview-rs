@@ -53,6 +53,11 @@ export default function Overlay() {
 	}, [menu]);
 	if (!view) return null;
 	const { highlight } = view.settings;
+	const mode = view.layout.locked
+		? "lock"
+		: view.layout.unlocked
+			? "unlock"
+			: "inherit_lock";
 	const op = (op: string, dx = 0, dy = 0) => {
 		setMenu(false);
 		void invoke("overlay_action", { op, dx, dy }).catch((e) =>
@@ -127,9 +132,21 @@ export default function Overlay() {
 			/>
 			{menu && (
 				<div className="popup">
-					<button type="button" onClick={() => op("lock")}>
-						{view.locked ? "解锁" : "锁定"}
-					</button>
+					{[
+						["unlock", "解锁"],
+						["lock", "锁定"],
+						["inherit_lock", "跟随全局"],
+					].map(([action, label]) => (
+						<button
+							key={action}
+							type="button"
+							aria-pressed={mode === action}
+							onClick={() => op(action)}
+						>
+							{mode === action && "✓ "}
+							{label}
+						</button>
+					))}
 					<button type="button" onClick={() => op("hide")}>
 						隐藏
 					</button>

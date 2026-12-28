@@ -136,6 +136,7 @@ x = 16
 y = 16
 width = 320
 locked = false
+unlocked = true
 
 [[overlays]]
 character_id = "pilot-a"
@@ -146,6 +147,10 @@ x = 16
 y = 208
 locked = true
 ```
+
+预览和 ROI 的单窗设置优先于全局设置，布局方案也保留此设置。`locked = true` 表示单独锁定，`unlocked = true` 表示单独解锁。两者均默认 false，此时跟随全局。旧配置缺少 unlocked 时保持原行为。右键菜单固定显示「解锁」「锁定」「跟随全局」，勾选表示当前模式。
+
+选择「跟随全局」，清除两个锁定标记，立即采用当前全局锁定状态。
 
 ### hotkeys.toml
 

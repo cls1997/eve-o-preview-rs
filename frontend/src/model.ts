@@ -57,6 +57,7 @@ export type Layout = {
 	width: number;
 	monitor: string;
 	locked: boolean;
+	unlocked?: boolean;
 };
 export type Group = {
 	id: string;
@@ -102,6 +103,7 @@ export type Model = {
 	captures: Record<string, string>;
 };
 export type View = {
+	layout: Layout;
 	client: string;
 	source: string;
 	name: string;
@@ -213,6 +215,7 @@ export function snapshot(
 						(n % 4),
 				width: c.settings.preview.width,
 				locked: false,
+				unlocked: false,
 			};
 			entries.push({
 				layout: { ...layout },

@@ -220,7 +220,9 @@ pub async fn overlay_action(
         "resize" if !v.locked && v.rect.is_none() => {
             l.width = (l.width as i32).saturating_add(dx).clamp(80, 4096) as u32;
         }
-        "lock" => l.locked = !l.locked,
+        "unlock" => l.set_locked(false),
+        "lock" => l.set_locked(true),
+        "inherit_lock" => l.inherit_lock(),
         "reset" if !v.locked => l.width = v.settings.preview.width,
         "hide" => {
             let mut m = state.data.lock();

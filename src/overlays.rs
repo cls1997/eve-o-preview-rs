@@ -85,7 +85,7 @@ pub fn desired(
                     rect: roi.map(|r| r.rect),
                     width,
                     height,
-                    locked: layout.locked || s.layout.locked,
+                    locked: layout.effective_locked(s.layout.locked),
                     layout,
                     crop: roi.map(|r| {
                         let (x, y, w, h) = pipeline::bounds(r.rect, w, h);
