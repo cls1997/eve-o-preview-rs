@@ -98,9 +98,9 @@
 	white-space: nowrap;
 	text-align: left;
 }
-.hudPilot small,
 .metrics small {
 	font-size: inherit;
+	line-height: inherit;
 }
 .hudPilot small {
 	flex-shrink: 0;
