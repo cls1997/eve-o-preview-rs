@@ -1,11 +1,14 @@
 import { planAccountMerge, type Addition } from "./accountMerge";
-import { readable } from "./shortcut";
+import { shortcutLabel } from "./shortcut";
 import { ShortcutButton } from "./ShortcutButton";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import appIcon from "../../icons/mark.svg?inline";
 
 import {
+	Activity,
+	Workflow,
 	Monitor,
 	Scan,
 	Keyboard,
@@ -23,8 +26,10 @@ import {
 	Command,
 	ArrowUp,
 	ArrowDown,
-	Plus,
-	Focus,
+	Link2,
+	MonitorCheck,
+	MonitorDown,
+	TriangleAlert,
 	X,
 	Orbit,
 } from "lucide-react";
@@ -42,7 +47,6 @@ import {
 	restore,
 } from "./model";
 import { Plans } from "./Plans";
-import { Activity, Workflow } from "lucide-react";
 import Editor from "./Editor";
 import { Button } from "./components/ui/button";
 import { Registry } from "./Registry";
@@ -60,40 +64,92 @@ const nav = [
 	{ name: "状态监控", icon: Activity },
 	{ name: "检测方案", icon: Workflow },
 ];
-function Row({ c, m }: { c: Client; m: Model }) {
-	const p = m.config.roster.characters.find((p) => p.id === c.id);
+function clientStatus(c: Client, active: string) {
+	if (c.conflict)
+		return { icon: TriangleAlert, text: "绑定冲突", tone: "conflict" };
+	if (c.source.minimized) return { icon: MonitorDown, text: "已最小化" };
+	if (c.id === active)
+		return { icon: MonitorCheck, text: "当前窗口", tone: "active" };
+	return { icon: Monitor, text: c.temporary ? "临时窗口" : "已连接" };
+}
+
+function ClientCard({ c, m }: { c: Client; m: Model }) {
+	const pilot = m.config.roster.characters.find((p) => p.id === c.id);
 	const [binding, setBinding] = useState(false);
-	const active = c.id === m.active;
-	const cap = m.captures[c.source.id];
+	const { icon: Icon, text, tone } = clientStatus(c, m.active);
 	return (
-		<article className={active ? "client active" : "client"}>
+		<article aria-label={c.name} className={tone ? `client ${tone}` : "client"}>
 			<div className="line">
 				<div className="avatar">
-					<Monitor size={19} />
+					<Icon size={20} />
 				</div>
 				<div className="grow min-w-0">
-					<strong>{c.name}</strong>
-					<small>
-						{c.source.width} × {c.source.height}　
-						{c.conflict
-							? "绑定冲突"
-							: c.source.minimized
-								? "已最小化"
-								: active
-									? "当前窗口"
-									: "已连接"}
+					<strong title={c.name}>{c.name}</strong>
+					<small className="clientDetails">
+						<span className="clientStatus">{text}</span>
+						{c.source.width > 0 && c.source.height > 0 && (
+							<span>
+								{c.source.width} × {c.source.height}
+							</span>
+						)}
 					</small>
 				</div>
-				<button type="button" onClick={() => setBinding(!binding)}>
-					绑定
-				</button>
 				<button
 					type="button"
 					className="primary"
+					aria-label={`切换到 ${c.name}`}
 					disabled={c.conflict}
 					onClick={() => action(c.id)}
 				>
 					切换 <ChevronRight size={14} />
+				</button>
+			</div>
+			<div className="line lower">
+				{pilot && !c.conflict && !c.temporary ? (
+					<>
+						<label title="控制此角色的 DWM 预览浮窗">
+							<input
+								type="checkbox"
+								className="switch"
+								checked={pilot.preview_enabled}
+								onChange={() =>
+									edit((config) => {
+										const value = config.roster.characters.find(
+											(x) => x.id === pilot.id,
+										);
+										if (value) value.preview_enabled = !value.preview_enabled;
+									})
+								}
+							/>
+							全局预览
+						</label>
+						{!m.paused && m.captures[c.source.id] && (
+							<span className="sampling" title="WGC 正在为快照或检测采样">
+								<Activity size={14} /> WGC
+							</span>
+						)}
+						<div className="grow" />
+						<button
+							type="button"
+							title={`管理 ${c.name} 的 ROI`}
+							onClick={() => useApp.setState({ page: 1, pilot: pilot.id })}
+						>
+							<Scan size={15} /> ROI {pilot.rois.length}
+						</button>
+					</>
+				) : (
+					<small className="grow">
+						{c.conflict
+							? "请为重名窗口重新绑定角色"
+							: "登录或绑定角色后可设置 ROI"}
+					</small>
+				)}
+				<button
+					type="button"
+					aria-expanded={binding}
+					onClick={() => setBinding(!binding)}
+				>
+					<Link2 size={15} /> {binding ? "取消" : "绑定"}
 				</button>
 			</div>
 			{binding && (
@@ -116,62 +172,38 @@ function Row({ c, m }: { c: Client; m: Model }) {
 					<button type="submit">应用</button>
 				</form>
 			)}
-			<div className="line lower">
-				<span className="mono">{cap || "DWM"}</span>
-				{p && (
-					<>
-						<label className="grow">
-							<input
-								type="checkbox"
-								checked={p.preview_enabled}
-								onChange={() =>
-									edit((config) => {
-										const a = config.roster.characters.find(
-											(x) => x.id === p.id,
-										);
-										if (a) a.preview_enabled = !a.preview_enabled;
-									})
-								}
-							/>
-							全局预览
-						</label>
-						<button
-							type="button"
-							onClick={() => useApp.setState({ page: 1, pilot: p.id })}
-						>
-							<Plus size={14} /> ROI · {p.rois.length}
-						</button>
-					</>
-				)}
-			</div>
 		</article>
 	);
 }
-function Clients({ m }: { m: Model }) {
+export function Clients({ m }: { m: Model }) {
+	const minimized = m.clients.filter((c) => c.source.minimized).length;
+	if (!m.clients.length)
+		return (
+			<div className="empty">
+				<Orbit size={48} />
+				<h2>等待 EVE 客户端</h2>
+				<p>启动 EVE Online，进入角色后即可在这里管理预览和 ROI。</p>
+				<button type="button" onClick={() => useApp.setState({ page: 3 })}>
+					<SlidersHorizontal size={15} /> 设置悬浮窗
+				</button>
+			</div>
+		);
 	return (
 		<>
 			<div className="line sub">
 				<span className="dot" />
 				<b>{m.clients.length} 个在线窗口</b>
+				{minimized > 0 && <small>{minimized} 个已最小化</small>}
 				<div className="grow" />
 				<button type="button" onClick={() => useApp.setState({ page: 4 })}>
-					管理轮换组
+					<Users size={15} /> 管理轮换组
 				</button>
 			</div>
-			{m.clients.length ? (
-				<section className="cards">
-					{m.clients.map((c) => (
-						<Row key={c.source.id} c={c} m={m} />
-					))}
-				</section>
-			) : (
-				<div className="empty">
-					<Orbit size={48} />
-					<h2>等待 EVE 客户端</h2>
-					<p>启动 EVE Online 并进入角色，预览浮窗会自动出现。</p>
-					<small>每秒检测一次 · exefile.exe</small>
-				</div>
-			)}
+			<section className="cards">
+				{m.clients.map((c) => (
+					<ClientCard key={c.source.id} c={c} m={m} />
+				))}
+			</section>
 		</>
 	);
 }
@@ -228,7 +260,7 @@ function Hotkeys({ m, global }: { m: Model; global: boolean }) {
 				{global ? (
 					<>
 						{field("global", "toggle", "显示或隐藏浮窗")}
-						{field("global", "lock", "锁定或解锁全部")}
+						{field("global", "lock", "切换全局锁定")}
 						{field("global", "pause", "暂停或恢复捕获")}
 					</>
 				) : m.config.roster.characters.length ? (
@@ -236,7 +268,7 @@ function Hotkeys({ m, global }: { m: Model; global: boolean }) {
 						field("characters", c.id, c.name),
 					)
 				) : (
-					"登录角色后可设置直达键，无需加入轮换组。"
+					<div className="hint">登录角色后可设置直达键，无需加入轮换组。</div>
 				)}
 			</div>
 			{!global && (
@@ -246,7 +278,7 @@ function Hotkeys({ m, global }: { m: Model; global: boolean }) {
 						同一账号的角色勾选到一组。按键直达唯一在线的角色，不参与轮换。加入时将角色直达键转为共用键，移出时不恢复。合并后移除来源组。
 					</p>
 					{k.accounts.map((a) => (
-						<section className="panel mb-4" key={a.id}>
+						<section className="panel accountGroup mb-4" key={a.id}>
 							<div className="line setting flex-wrap">
 								<input
 									aria-label="账号组名称"
@@ -353,7 +385,7 @@ function Hotkeys({ m, global }: { m: Model; global: boolean }) {
 													conflict.choose(key);
 												}}
 											>
-												保留 {readable(key)}（
+												保留 {shortcutLabel(key)}（
 												{m.config.roster.characters.find((p) => p.id === owner)
 													?.name ?? owner}
 												）
@@ -393,8 +425,7 @@ function Hotkeys({ m, global }: { m: Model; global: boolean }) {
 	);
 }
 function Settings({ m, app }: { m: Model; app: boolean }) {
-	const [s, set] = useState(structuredClone(m.config.settings));
-	const dir = m.directory;
+	const [s, set] = useState(() => structuredClone(m.config.settings));
 	const [saved, mark] = useState(false);
 
 	const change = (fn: () => void) => {
@@ -408,7 +439,12 @@ function Settings({ m, app }: { m: Model; app: boolean }) {
 	const toggle = (name: string, on: boolean, fn: () => void) => (
 		<label className="line setting">
 			<span className="grow">{name}</span>
-			<input type="checkbox" checked={on} onChange={() => change(fn)} />
+			<input
+				type="checkbox"
+				className="switch"
+				checked={on}
+				onChange={() => change(fn)}
+			/>
 		</label>
 	);
 	const num = (
@@ -447,17 +483,18 @@ function Settings({ m, app }: { m: Model; app: boolean }) {
 				);
 			}}
 		>
-			<div className="panel">
-				{!app ? (
-					<>
-						{" "}
-						<div className="line setting">
-							<span className="grow">预览与 ROI 浮窗</span>DWM · 系统控制刷新
-						</div>
-						<small>WGC 由框选快照与监控任务按需共享。限帧不影响浮窗。</small>
-						{num("WGC 采样上限 · 5–15 FPS", p.fps, 5, 15, (v) => {
-							p.fps = v;
-						})}
+			{app ? (
+				<div className="panel">
+					{toggle("关闭面板后保留托盘", s.application.close_to_tray, () => {
+						s.application.close_to_tray = !s.application.close_to_tray;
+					})}
+				</div>
+			) : (
+				<div className="settingsGrid">
+					<section className="panel">
+						<h2>
+							<Monitor size={16} /> 浮窗显示
+						</h2>
 						{num("初始预览宽度", p.width, 80, 4096, (v) => {
 							p.width = v;
 						})}
@@ -473,11 +510,47 @@ function Settings({ m, app }: { m: Model; app: boolean }) {
 						{num("隐藏延迟 · ms", p.hide_delay_ms, 0, 10000, (v) => {
 							p.hide_delay_ms = v;
 						})}
+					</section>
+					<section className="panel">
+						<h2>
+							<Layers size={16} /> 位置与吸附
+						</h2>
+						<label
+							className="line setting"
+							title="只影响跟随全局的浮窗，切换后立即生效"
+						>
+							<span className="grow">全局锁定</span>
+							<small>立即生效</small>
+							<input
+								type="checkbox"
+								className="switch"
+								checked={m.config.settings.layout.locked}
+								onChange={() => action("lock")}
+							/>
+						</label>
+						{toggle("网格吸附", g.grid_enabled, () => {
+							g.grid_enabled = !g.grid_enabled;
+						})}
+						{num("网格边长 · 逻辑像素", g.grid_size, 1, 256, (v) => {
+							g.grid_size = v;
+						})}
+						{toggle("浮窗边缘吸附", g.edge_enabled, () => {
+							g.edge_enabled = !g.edge_enabled;
+						})}
+						{num("吸附距离 · 逻辑像素", g.edge_distance, 1, 128, (v) => {
+							g.edge_distance = v;
+						})}
+					</section>
+					<section className="panel">
+						<h2>
+							<Scan size={16} /> 当前角色
+						</h2>
 						{toggle("高亮当前角色", h.enabled, () => {
 							h.enabled = !h.enabled;
 						})}
 						<label className="line setting">
 							<span className="grow">边框颜色</span>
+							<small>{h.color}</small>
 							<input
 								type="color"
 								value={h.color}
@@ -491,34 +564,22 @@ function Settings({ m, app }: { m: Model; app: boolean }) {
 						{num("边框宽度", h.width, 0, 16, (v) => {
 							h.width = v;
 						})}
-						{toggle("网格吸附", g.grid_enabled, () => {
-							g.grid_enabled = !g.grid_enabled;
+					</section>
+					<section className="panel">
+						<h2>
+							<Activity size={16} /> 快照与检测
+						</h2>
+						{num("WGC 采样上限 · FPS", p.fps, 5, 15, (v) => {
+							p.fps = v;
 						})}
-						{num("正方形网格边长 · 逻辑像素", g.grid_size, 1, 256, (v) => {
-							g.grid_size = v;
-						})}
-						{toggle("浮窗边缘吸附", g.edge_enabled, () => {
-							g.edge_enabled = !g.edge_enabled;
-						})}
-						{num("吸附距离 · 逻辑像素", g.edge_distance, 1, 128, (v) => {
-							g.edge_distance = v;
-						})}
-						<label className="line setting">
-							<span className="grow">锁定全部浮窗</span>
-							<input
-								type="checkbox"
-								checked={m.config.settings.layout.locked}
-								onChange={() => action("lock")}
-							/>
-						</label>
-					</>
-				) : (
-					toggle("关闭面板后保留托盘", s.application.close_to_tray, () => {
-						s.application.close_to_tray = !s.application.close_to_tray;
-					})
-				)}
-			</div>
-			<div className="line mt-5">
+						<small>
+							可设为 5–15 FPS，仅限制框选快照和检测任务的采样频率。预览和 ROI
+							浮窗由 DWM 刷新。
+						</small>
+					</section>
+				</div>
+			)}
+			<div className="line settingsActions">
 				<button type="submit" className="primary">
 					{saved ? "已保存" : "保存设置"}
 				</button>
@@ -539,9 +600,16 @@ function Settings({ m, app }: { m: Model; app: boolean }) {
 			{app && (
 				<>
 					<h2>诊断信息</h2>
-					<small>
-						{dir} · {Object.keys(m.captures).length} 个捕获任务
-					</small>
+					<dl className="panel">
+						<div className="line setting">
+							<dt className="grow">配置目录</dt>
+							<dd>{m.directory}</dd>
+						</div>
+						<div className="line setting">
+							<dt className="grow">WGC 捕获会话</dt>
+							<dd>{Object.keys(m.captures).length}</dd>
+						</div>
+					</dl>
 				</>
 			)}
 		</form>
@@ -570,7 +638,8 @@ export default function App() {
 		<div className="shell">
 			<aside>
 				<div className="brand">
-					<Focus size={24} /> EVE-O <span>RS</span>
+					<img src={appIcon} alt="" width={30} height={30} /> EVE-O{" "}
+					<span>RS</span>
 				</div>
 				{[
 					{ title: "工作区", pages: [0, 9] },
@@ -601,6 +670,7 @@ export default function App() {
 				<div className="grow" />
 				<button
 					type="button"
+					aria-current={page === 7 ? "page" : undefined}
 					className={page === 7 ? "selected" : ""}
 					onClick={() => useApp.setState({ page: 7 })}
 				>
@@ -611,20 +681,25 @@ export default function App() {
 			<main key={page}>
 				<header className="line">
 					<h1 className="grow">{nav[page].name}</h1>
-					<Button onClick={() => action("lock")}>
+					{m.readonly && <small className="warning">配置只读</small>}
+					<Button
+						title="只影响选择了「跟随全局」的预览和 ROI 浮窗"
+						data-active={m.config.settings.layout.locked}
+						onClick={() => action("lock")}
+					>
 						{m.config.settings.layout.locked ? (
 							<>
 								<Unlock />
-								解锁全部
+								全局解锁
 							</>
 						) : (
 							<>
 								<Lock />
-								锁定全部
+								全局锁定
 							</>
 						)}
 					</Button>
-					<Button onClick={() => action("toggle")}>
+					<Button data-active={m.hidden} onClick={() => action("toggle")}>
 						{m.hidden ? (
 							<>
 								<Eye />
@@ -637,7 +712,11 @@ export default function App() {
 							</>
 						)}
 					</Button>
-					<Button onClick={() => action("pause")}>
+					<Button
+						title="暂停期间会隐藏预览和 ROI 浮窗，并暂停检测"
+						data-paused={m.paused}
+						onClick={() => action("pause")}
+					>
 						{m.paused ? (
 							<>
 								<Play />
@@ -650,22 +729,22 @@ export default function App() {
 							</>
 						)}
 					</Button>
+					{(message || m.error) && (
+						<div className="line error" role="alert">
+							<span className="grow">{message || m.error}</span>
+							<button
+								aria-label="关闭"
+								type="button"
+								onClick={() => {
+									report("");
+									void invoke("dismiss");
+								}}
+							>
+								<X size={14} />
+							</button>
+						</div>
+					)}
 				</header>
-				{(message || m.error) && (
-					<div className="line error">
-						<span className="grow">{message || m.error}</span>
-						<button
-							aria-label="关闭"
-							type="button"
-							onClick={() => {
-								report("");
-								void invoke("dismiss");
-							}}
-						>
-							<X size={14} />
-						</button>
-					</div>
-				)}
 				{page === 8 ? (
 					<Registry m={m} />
 				) : page === 9 ? (

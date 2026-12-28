@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { editShortcut as edit, type Model, report } from "./model";
+import { editShortcut as edit, type Model, report, useApp } from "./model";
 import {
 	type Binding,
 	type Field,
@@ -69,26 +69,27 @@ export function Plans({ m }: { m: Model }) {
 	const [id, set] = useState("");
 	const detectors = m.config.registry.detectors;
 	const d = detectors.find((x) => x.id === id) ?? detectors[0];
-	if (!d) return <p className="hint">请先注册检测器。</p>;
-	return (
-		<>
-			<div className="line tools">
-				<label>
-					检测器
-					<select value={d.id} onChange={(e) => set(e.target.value)}>
-						{detectors.map((x) => (
-							<option key={x.id} value={x.id}>
-								{x.name}
-							</option>
-						))}
-					</select>
-				</label>
+	if (!d)
+		return (
+			<div className="empty">
+				<h2>还没有检测器</h2>
+				<p>注册检测器后，就可以为多个角色设置共用的检测参数。</p>
+				<button type="button" onClick={() => useApp.setState({ page: 8 })}>
+					前往检测器管理
+				</button>
 			</div>
-			<Group key={d.id} m={m} detector={d.id} />
-		</>
-	);
+		);
+	return <Group key={d.id} m={m} detector={d.id} onDetectorChange={set} />;
 }
-function Group({ m, detector }: { m: Model; detector: string }) {
+function Group({
+	m,
+	detector,
+	onDetectorChange,
+}: {
+	m: Model;
+	detector: string;
+	onDetectorChange: (id: string) => void;
+}) {
 	const s = useMonitor();
 	const desc = s.health[detector]?.description;
 	const fields = sharedFields(desc?.parameters ?? [], desc?.calibration);
@@ -131,6 +132,19 @@ function Group({ m, detector }: { m: Model; detector: string }) {
 		<>
 			<div className="line tools">
 				<label>
+					检测器
+					<select
+						value={detector}
+						onChange={(e) => onDetectorChange(e.target.value)}
+					>
+						{m.config.registry.detectors.map((x) => (
+							<option key={x.id} value={x.id}>
+								{x.name}
+							</option>
+						))}
+					</select>
+				</label>
+				<label>
 					检测方案
 					<select
 						value={plan?.id ?? ""}
@@ -172,14 +186,15 @@ function Group({ m, detector }: { m: Model; detector: string }) {
 					</>
 				)}
 			</div>
-			<div className="panel gridScroll">
-				<table className="metrics">
+			<div className="panel gridScroll planList">
+				<table aria-label="检测器关联">
 					<thead>
 						<tr>
 							<th>
 								<input
 									aria-label="全选"
 									type="checkbox"
+									disabled={!rows.length}
 									checked={!!rows.length && selected.length === rows.length}
 									onChange={(e) =>
 										pick(e.target.checked ? rows.map((b) => b.id) : [])
@@ -222,10 +237,14 @@ function Group({ m, detector }: { m: Model; detector: string }) {
 								<td>{b.heartbeat_ms}</td>
 							</tr>
 						))}
+						{!rows.length && (
+							<tr>
+								<td colSpan={7}>请在「ROI 设置」中为选区关联此检测器。</td>
+							</tr>
+						)}
 					</tbody>
 				</table>
 			</div>
-			{!rows.length && <p>请在「角色 ROI」中为选区关联此检测器。</p>}
 			{!desc && <p className="warning">等待检测器上线以读取参数定义。</p>}
 			<div className="line tools">
 				<small>已选 {selected.length} 项</small>
@@ -307,7 +326,7 @@ function Group({ m, detector }: { m: Model; detector: string }) {
 			{source && (
 				<form
 					key={JSON.stringify([source, ids, fields])}
-					className="panel"
+					className="panel planEditor"
 					onSubmit={(e) => {
 						e.preventDefault();
 						const data = new FormData(e.currentTarget);

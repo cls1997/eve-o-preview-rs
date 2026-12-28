@@ -30,3 +30,8 @@ export function readable(raw: string) {
 	});
 	return parsed.value ?? raw;
 }
+
+// Saved shortcuts already contain the user-facing modifiers, unlike native events.
+export function shortcutLabel(value: string) {
+	return value.replace("Super+", "Win+");
+}

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { Keyboard, X } from "lucide-react";
 import { report } from "./model";
-import { shortcut, readable } from "./shortcut";
+import { shortcut, readable, shortcutLabel } from "./shortcut";
 
 export function ShortcutButton({
 	name,
@@ -64,18 +64,19 @@ export function ShortcutButton({
 				report(e);
 			});
 	}
+	const label = hint || shortcutLabel(value) || "点击录入";
 	return (
 		<span className="inline-flex items-center gap-1">
 			<button
 				type="button"
-				aria-label={`${name} · ${hint || value || "点击录入"}`}
+				aria-label={`${name} · ${label}`}
 				aria-pressed={!!hint}
 				className={hint ? "primary" : ""}
 				onClick={start}
 				onBlur={() => stop.current?.()}
 			>
 				<Keyboard size={15} />
-				{hint || value.replace("Super+", "Win+") || "点击录入"}
+				{label}
 			</button>
 			{value && !hint && (
 				<button

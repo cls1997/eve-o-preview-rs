@@ -16,6 +16,11 @@ import {
 
 import { Links } from "./Registry";
 import { useMonitor, type Binding } from "./monitor";
+
+function revealTab(tab: HTMLButtonElement | null) {
+	tab?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
 export default function Editor({ m }: { m: Model }) {
 	const pilot = useApp((s) => s.pilot);
 	const chars = m.config.roster.characters;
@@ -29,6 +34,7 @@ export default function Editor({ m }: { m: Model }) {
 					<button
 						key={c.id}
 						type="button"
+						ref={selected.id === c.id ? revealTab : undefined}
 						aria-pressed={selected.id === c.id}
 						onClick={() => useApp.setState({ pilot: c.id })}
 					>
@@ -414,6 +420,7 @@ function Workspace({ m, c }: { m: Model; c: Character }) {
 						<button
 							type="button"
 							key={r.id}
+							ref={current.id === r.id ? revealTab : undefined}
 							aria-pressed={current.id === r.id}
 							onClick={() => setRegion(r.id)}
 						>

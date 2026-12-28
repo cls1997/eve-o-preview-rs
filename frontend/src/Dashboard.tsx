@@ -1,7 +1,17 @@
 import { Menu } from "@tauri-apps/api/menu";
 import { LogicalSize, PhysicalSize } from "@tauri-apps/api/dpi";
 import type { CSSProperties } from "react";
-import { GripVertical } from "lucide-react";
+import {
+	Activity,
+	ArrowLeftRight,
+	Eye,
+	EyeOff,
+	GripVertical,
+	Lock,
+	Pause,
+	Play,
+	Unlock,
+} from "lucide-react";
 import { useEffect, useState, type PointerEvent } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
@@ -406,11 +416,26 @@ function toggleMode() {
 		c.dashboard.mode = c.dashboard.mode === "compact" ? "standard" : "compact";
 	});
 }
-function Controls({ m, s }: { m: Model; s: Status }) {
+function Controls({ m, s, count }: { m: Model; s: Status; count: number }) {
 	const d = m.config.dashboard;
+	const status = m.paused
+		? "全局捕获已暂停"
+		: s.paused
+			? "监控已暂停"
+			: count
+				? `已关联 ${count} 个角色`
+				: "未关联检测器";
 	return (
-		<>
-			<button type="button" onClick={() => command("pause").catch(report)}>
+		<div className="line tools">
+			<span className={`line grow ${m.paused || s.paused ? "warning" : ""}`}>
+				<Activity size={16} /> {status}
+			</span>
+			<button
+				type="button"
+				title="只暂停检测任务，不影响浮窗预览"
+				onClick={() => command("pause").catch(report)}
+			>
+				{s.paused ? <Play size={14} /> : <Pause size={14} />}
 				{s.paused ? "恢复监控" : "暂停监控"}
 			</button>
 			<button
@@ -421,12 +446,43 @@ function Controls({ m, s }: { m: Model; s: Status }) {
 					})
 				}
 			>
-				{d.locked ? "解锁" : "锁定"}
+				{d.locked ? <Unlock size={14} /> : <Lock size={14} />}
+				{d.locked ? "解锁面板" : "锁定面板"}
 			</button>
-			<button type="button" onClick={() => action("dashboard")}>
-				{d.visible ? "隐藏" : "显示面板"}
+			<button
+				type="button"
+				className={d.visible ? "" : "primary"}
+				onClick={() => action("dashboard")}
+			>
+				{d.visible ? <EyeOff size={14} /> : <Eye size={14} />}
+				{d.visible ? "隐藏面板" : "显示面板"}
 			</button>
-		</>
+		</div>
+	);
+}
+function Opacity({ value }: { value: number }) {
+	const [opacity, setOpacity] = useState(value);
+	const save = () => {
+		if (opacity !== value)
+			void edit((c) => {
+				c.dashboard.opacity = opacity;
+			});
+	};
+	return (
+		<label>
+			背景
+			<input
+				aria-label="背景不透明度"
+				type="range"
+				min={0}
+				max={100}
+				value={opacity}
+				onChange={(e) => setOpacity(Number(e.target.value))}
+				onPointerUp={save}
+				onBlur={save}
+			/>
+			<span className="opacityValue">{opacity}%</span>
+		</label>
 	);
 }
 function Floating({ m, s, message }: { m: Model; s: Status; message: string }) {
@@ -561,96 +617,93 @@ export function DashboardSettings({ m }: { m: Model }) {
 		});
 	return (
 		<>
-			<div className="line tools hudTools">
-				<Controls m={m} s={s} />
-				<button
-					type="button"
-					disabled={compact ? d.compact_auto_fit : d.auto_fit}
-					onClick={enableAutoFit}
-				>
-					{(compact ? d.compact_auto_fit : d.auto_fit)
-						? "自动适应中"
-						: "恢复自动适应"}
-				</button>
-				<button type="button" onClick={toggleMode}>
-					{compact ? "C 极限紧凑" : "A 标准紧凑"} ⇄
-				</button>
-				<label>
-					<input
-						type="checkbox"
-						checked={d.header}
-						onChange={() =>
-							edit((c) => {
-								c.dashboard.header = !d.header;
-							})
-						}
-					/>
-					表头
-				</label>
-				<label>
-					背景 {d.opacity}%
-					<input
-						type="range"
-						key={d.opacity}
-						min={0}
-						max={100}
-						defaultValue={d.opacity}
-						onPointerUp={(e) => {
-							const v = +e.currentTarget.value;
-							void edit((c) => {
-								c.dashboard.opacity = v;
-							});
-						}}
-						onBlur={(e) => {
-							const v = +e.currentTarget.value;
-							if (v !== d.opacity)
-								void edit((c) => {
-									c.dashboard.opacity = v;
-								});
-						}}
-					/>
-				</label>
-				<button
-					type="button"
-					disabled={d.locked}
-					onClick={() =>
-						save(
-							columns.map((x) => ({
-								...x,
-								[compact ? "compact_width" : "width"]: 0,
-							})),
-						)
-					}
-				>
-					恢复推荐列宽
-				</button>
-				<span className="grow" />
-				<small className={s.paused ? "warning" : "normal"}>
-					{s.paused ? "监控已暂停" : "监控已开启"}
-				</small>
-			</div>
+			<Controls m={m} s={s} count={rows.length} />
 			<div className="panel">
-				<Grid m={m} s={s} editing={!d.locked} />
-			</div>
-			<small>
-				{m.config.dashboard.locked
-					? "面板已锁定，解锁后可排序"
-					: "浮窗右键打开菜单，Alt + 拖动移动面板。编辑时拖动手柄或按方向键排序，拖动表头右边缘调宽。"}
-			</small>
-			<div className="tabs">
-				{["指标显示", "角色顺序"].map((name, i) => (
-					<button
-						key={name}
-						type="button"
-						aria-pressed={tab === i}
-						onClick={() => setTab(i)}
-					>
-						{name}
+				<div className="line hudTools">
+					<button type="button" title="切换紧凑模式" onClick={toggleMode}>
+						{compact ? "C 极限紧凑" : "A 标准紧凑"} <ArrowLeftRight size={14} />
 					</button>
-				))}
+					<label title="编辑时始终显示表头">
+						<input
+							type="checkbox"
+							checked={d.header}
+							onChange={() =>
+								edit((c) => {
+									c.dashboard.header = !d.header;
+								})
+							}
+						/>
+						浮窗表头
+					</label>
+					<Opacity key={d.opacity} value={d.opacity} />
+					<div className="grow" />
+					{(compact ? d.compact_auto_fit : d.auto_fit) ? (
+						<small>尺寸自动适应</small>
+					) : (
+						<button type="button" onClick={enableAutoFit}>
+							恢复自动适应
+						</button>
+					)}
+				</div>
+				{rows.length ? (
+					<div className="hudPreview">
+						<Grid m={m} s={s} editing={!d.locked} />
+					</div>
+				) : (
+					<div className="line hint">
+						<span className="grow">
+							为角色的 ROI 关联检测器后，这里会显示监控指标。
+						</span>
+						<button type="button" onClick={() => useApp.setState({ page: 1 })}>
+							前往 ROI 设置
+						</button>
+					</div>
+				)}
 			</div>
-			<div data-sort-root="" hidden={tab !== 0}>
+			{rows.length > 0 && (
+				<>
+					<small className="hudHint">
+						{d.locked
+							? "面板已锁定。解锁后可以移动面板、排序和调整列宽。"
+							: "拖动手柄或按方向键排序，拖动表头右边缘调宽。在浮窗上右键打开菜单，按住 Alt 拖动可移动面板。"}
+					</small>
+					<div className="tabs hudTabs">
+						{["指标显示", "角色顺序"].map((name, i) => (
+							<button
+								key={name}
+								type="button"
+								aria-pressed={tab === i}
+								onClick={() => setTab(i)}
+							>
+								{name}
+							</button>
+						))}
+						{tab === 0 && columns.length > 0 && (
+							<button
+								type="button"
+								disabled={d.locked}
+								onClick={() =>
+									save(
+										columns.map((x) => ({
+											...x,
+											[compact ? "compact_width" : "width"]: 0,
+										})),
+									)
+								}
+							>
+								恢复推荐列宽
+							</button>
+						)}
+					</div>
+				</>
+			)}
+			<div data-sort-root="" hidden={tab !== 0 || !rows.length}>
 				<div className="panel">
+					{!columns.length && (
+						<div className="hint">
+							暂未收到指标定义，请检查关联的检测器是否已启用并在线。
+						</div>
+					)}
 					{columns.map((x, i) => (
 						<div
 							className="line setting"
@@ -659,7 +712,7 @@ export function DashboardSettings({ m }: { m: Model }) {
 						>
 							{sort.grip("column", i, x.name)}
 							<input
-								aria-label="显示列"
+								aria-label={`显示列 ${x.name}`}
 								type="checkbox"
 								checked={!x.hidden}
 								onChange={() =>
@@ -671,7 +724,7 @@ export function DashboardSettings({ m }: { m: Model }) {
 								}
 							/>
 							<input
-								aria-label="列名"
+								aria-label={`列名 ${x.name}`}
 								defaultValue={x.name}
 								onBlur={(e) => {
 									if (e.target.value !== x.name)
@@ -683,7 +736,7 @@ export function DashboardSettings({ m }: { m: Model }) {
 								}}
 							/>
 							<input
-								aria-label="列宽"
+								aria-label={`列宽 ${x.name}`}
 								type="number"
 								disabled={d.locked}
 								key={d.mode + String(x.width) + String(x.compact_width)}
@@ -712,6 +765,7 @@ export function DashboardSettings({ m }: { m: Model }) {
 									<label>
 										<input
 											type="checkbox"
+											aria-label={`附加数值 ${x.name}`}
 											checked={x.show_value !== false}
 											onChange={() =>
 												save(
@@ -730,7 +784,7 @@ export function DashboardSettings({ m }: { m: Model }) {
 					))}
 				</div>
 			</div>
-			<div data-sort-root="" hidden={tab !== 1}>
+			<div data-sort-root="" hidden={tab !== 1 || !rows.length}>
 				<div className="panel">
 					{rows.map((p, i) => (
 						<div className="line setting" key={p.id} {...sort.target("row", i)}>

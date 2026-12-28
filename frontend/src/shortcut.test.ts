@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { shortcut, readable } from "./shortcut";
+import { shortcut, readable, shortcutLabel } from "./shortcut";
 const mods = { ctrlKey: true, altKey: true, shiftKey: false, metaKey: false };
 it("records physical combinations", () => {
 	expect(shortcut("Digit1", mods).value).toBe("Ctrl+Alt+1");
@@ -15,4 +15,9 @@ it("normalizes registered shortcuts", () => {
 	expect(readable("shift+control+alt+KeyA")).toBe("Ctrl+Alt+Shift+A");
 	expect(readable("F8")).toBe("F8");
 	expect(readable("Escape")).toBe("Escape");
+});
+it("keeps saved modifiers visible when choosing between account shortcuts", () => {
+	expect(shortcutLabel("Ctrl+1")).toBe("Ctrl+1");
+	expect(shortcutLabel("Ctrl+Alt+Shift+Left")).toBe("Ctrl+Alt+Shift+Left");
+	expect(shortcutLabel("Ctrl+Super+1")).toBe("Ctrl+Win+1");
 });

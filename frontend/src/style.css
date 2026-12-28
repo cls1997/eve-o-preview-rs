@@ -36,13 +36,14 @@ button {
 	gap: 10px;
 }
 .brand {
-	font-size: 19px;
+	font-size: 18px;
 	font-weight: 700;
-	letter-spacing: 1.4px;
-	padding: 0 10px;
-	margin-bottom: 12px;
+	letter-spacing: 1px;
+	white-space: nowrap;
+	padding: 0 6px;
+	gap: 8px;
+	margin-bottom: 8px;
 }
-:where(.brand) svg,
 :where(.empty) svg,
 .selected,
 .active strong {
@@ -56,6 +57,12 @@ button {
 	letter-spacing: 1px;
 	font-size: 12px;
 	color: var(--muted);
+}
+.brand span {
+	background: #1d3433;
+	padding: 2px 5px;
+	border-radius: 4px;
+	color: var(--accent);
 }
 .caption,
 :where(aside) small {
@@ -100,6 +107,9 @@ aside button {
 	padding: 8px 12px;
 	font-size: 14px;
 }
+aside > button {
+	margin-top: 6px;
+}
 .selected {
 	background: #173432;
 }
@@ -116,10 +126,12 @@ main {
 	flex: 1;
 	min-width: 0;
 	overflow: auto;
-	padding: 0 clamp(18px, 3vw, 48px) 42px;
+	padding: 0 clamp(18px, 2.6vw, 44px) 24px;
 	scrollbar-gutter: stable;
+	scroll-padding-top: 80px;
 }
 header {
+	flex-wrap: wrap;
 	margin-bottom: 20px;
 	position: sticky;
 	top: 0;
@@ -166,8 +178,9 @@ p {
 }
 .cards {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
-	gap: 14px;
+	grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+	align-items: start;
+	gap: 12px;
 }
 .client,
 .panel,
@@ -177,42 +190,95 @@ p {
 	background: #171b24;
 }
 .client {
-	padding: 18px 16px 12px;
+	padding: 16px 14px 8px;
+	min-width: 0;
 }
-.client strong,
-.client small {
+.client strong {
+	font-size: 15px;
+	font-weight: 600;
 	display: block;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+.clientDetails {
+	display: flex;
+	align-items: center;
+	font-variant-numeric: tabular-nums;
+	gap: 9px;
+	margin-top: 2px;
+	white-space: nowrap;
+}
+.clientDetails span + span {
+	border-left: 1px solid #425063;
+	padding-left: 9px;
+	line-height: 1;
+}
 .client form {
-	margin-top: 14px;
+	margin-block: 8px 4px;
+}
+.avatar {
+	flex: none;
+	width: 38px;
+	height: 38px;
+	display: grid;
+	place-items: center;
+	background: #202a38;
+	border: 1px solid #314154;
+	border-radius: 9px;
+	color: #9db4cc;
 }
 .client.active {
 	border-color: #449c8a;
 	background: linear-gradient(115deg, #152d30, #121d29);
 }
-.avatar {
-	width: 36px;
-	height: 36px;
-	display: grid;
-	place-items: center;
-	border: 1px solid #314154;
-	border-radius: 9px;
-	color: #9db4cc;
+.client.active .avatar,
+.client.active .clientStatus {
+	color: #75e5ca;
+}
+.client.active .avatar {
+	background: #1c4542;
+	border-color: #316156;
+}
+.client.conflict {
+	border-color: #755a34;
+}
+.client.conflict .avatar,
+.client.conflict .clientStatus {
+	color: #ffcd70;
 }
 .lower {
 	border-top: 1px solid var(--border);
-	margin-top: 16px;
-	padding-top: 10px;
+	margin-top: 13px;
+	padding-top: 7px;
+	gap: 5px;
 	font-size: 13px;
-	color: #acbfd3;
-	overflow-wrap: anywhere;
+	color: #bdcbdb;
+}
+.lower label {
+	gap: 7px;
+	cursor: pointer;
+	white-space: nowrap;
 }
 .lower button {
 	background: transparent;
+	color: inherit;
+	padding-inline: 6px;
 	border: 0;
+}
+.lower button:where(:hover, [aria-expanded="true"]) {
+	background: #ffffff0d;
+	color: var(--accent);
+}
+.sampling {
+	display: flex;
+	align-items: center;
+	gap: 3px;
+	margin-left: 4px;
+	color: #8bc6fc;
+	font:
+		12px Consolas,
+		monospace;
 }
 .empty {
 	display: grid;
@@ -240,6 +306,39 @@ input[type="checkbox"] {
 	width: 16px;
 	cursor: pointer;
 }
+.shell .switch {
+	appearance: none;
+	display: grid;
+	align-items: center;
+	flex: none;
+	width: 29px;
+	height: 16px;
+	padding: 2px;
+	border-radius: 12px;
+	background: #47546a;
+}
+.switch::before {
+	content: "";
+	width: 12px;
+	height: 12px;
+	border-radius: 50%;
+	background: #edf4fe;
+}
+.shell .switch:checked {
+	background: var(--accent);
+}
+.switch:checked::before {
+	justify-self: end;
+	background: #0d302d;
+}
+@media (forced-colors: active) {
+	.shell .switch {
+		appearance: auto;
+	}
+	.switch::before {
+		content: none;
+	}
+}
 input[type="number"] {
 	width: 105px;
 }
@@ -247,8 +346,14 @@ input[type="color"] {
 	width: 80px;
 	height: 40px;
 }
+.client form input {
+	flex: 1;
+}
 .error {
-	margin-bottom: 18px;
+	width: 100%;
+	max-height: 24vh;
+	overflow: auto;
+	margin-top: 6px;
 	padding: 14px;
 	background: #432725;
 	color: #ffbcae;
@@ -339,6 +444,8 @@ input[type="color"] {
 }
 
 .shell,
+.shell main,
+.shell aside,
 .board {
 	scrollbar-color: #384151 transparent;
 	scrollbar-width: thin;
@@ -348,13 +455,16 @@ input[type="color"] {
 	margin: 2px 0;
 }
 aside .caption {
-	font: 500 11px "Microsoft YaHei UI", sans-serif;
+	font:
+		500 11px "Microsoft YaHei UI",
+		sans-serif;
 	margin: 9px 0 6px;
 	color: #8591a6;
 }
 aside .selected {
 	background: #163430;
 	color: #7cedd1;
+	box-shadow: inset 3px 0 var(--accent);
 }
 aside .selected svg {
 	stroke-width: 2.3;
@@ -366,12 +476,6 @@ aside .selected svg {
 		monospace;
 	color: var(--muted);
 }
-.brand span {
-	background: #1d3433;
-	padding: 2px 5px;
-	border-radius: 4px;
-	color: var(--accent);
-}
 .shell header button {
 	background: transparent;
 	border-color: transparent;
@@ -380,6 +484,25 @@ aside .selected svg {
 .shell header button:hover {
 	background: #212733;
 	color: white;
+}
+.shell header button[data-active="true"] {
+	background: #163430;
+	color: #7cedd1;
+}
+.shell header button[data-paused="true"] {
+	background: #382d1e;
+	color: #ffcd70;
+}
+.accountGroup > select {
+	margin: 0 16px 14px;
+}
+.accountGroup [role="alert"] {
+	border-top: 1px solid var(--border);
+	padding: 8px 16px 14px;
+}
+.accountGroup [role="alert"] p {
+	color: #ffcd70;
+	margin-bottom: 12px;
 }
 .shell input:not([type="checkbox"], [type="color"], [type="range"]),
 .shell select {
@@ -401,6 +524,59 @@ aside .selected svg {
 .shell .setting label {
 	font-size: 13px;
 }
+.shell .setting :is(.grow, dd) {
+	overflow-wrap: anywhere;
+}
+.shell dd {
+	color: #b9cbde;
+	user-select: text;
+}
+.settingsGrid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 14px;
+}
+.settingsGrid h2 {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 14px;
+	margin: 0;
+	padding: 12px 16px;
+	border-bottom: 1px solid var(--border);
+}
+.settingsGrid h2 svg {
+	color: var(--accent);
+}
+.settingsGrid .setting {
+	font-size: 13px;
+	color: #cad5e4;
+	min-height: 46px;
+	padding-block: 6px;
+}
+.settingsGrid input[type="number"] {
+	width: 84px;
+}
+.settingsGrid input[type="color"] {
+	height: 30px;
+	width: 44px;
+	padding: 0 4px;
+	cursor: pointer;
+}
+.settingsGrid section > small {
+	margin: 4px 16px 12px;
+	font-size: 13px;
+}
+.settingsActions {
+	position: sticky;
+	bottom: 0;
+	padding-block: 14px;
+	background: #0d1016;
+}
+.settingsGrid + .settingsActions {
+	margin-top: 16px;
+	border-top: 1px solid var(--border);
+}
 .shell .primary {
 	border-color: transparent;
 }
@@ -414,13 +590,40 @@ aside .selected svg {
 @media (max-height: 700px) {
 	aside {
 		gap: 2px;
-		padding-top: 10px;
+		padding-block: 12px;
 	}
 	aside button {
 		padding-block: 6px;
 	}
 	.brand {
 		margin-bottom: 4px;
+	}
+	.shell main {
+		padding-bottom: 14px;
+	}
+	aside .caption {
+		margin-block: 6px 4px;
+	}
+	.shell header {
+		padding-block: 12px;
+		margin-bottom: 14px;
+	}
+	.sub {
+		margin-bottom: 12px;
+	}
+	.settingsGrid {
+		gap: 10px;
+	}
+	.settingsGrid h2 {
+		padding-block: 8px;
+	}
+	.settingsGrid .setting {
+		min-height: 41px;
+		padding-block: 4px;
+	}
+	.settingsGrid + .settingsActions {
+		margin-top: 10px;
+		padding-block: 9px;
 	}
 }
 @media (max-width: 900px) {
@@ -431,6 +634,10 @@ aside .selected svg {
 	aside button {
 		font-size: 13px;
 		gap: 7px;
+	}
+	.brand {
+		gap: 6px;
+		font-size: 17px;
 	}
 	.shell header {
 		gap: 2px;
