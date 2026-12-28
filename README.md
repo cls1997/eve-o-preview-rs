@@ -78,3 +78,7 @@ cargo test
 Rust 与 Tauri 工程位于根目录，React 和 Vite 位于 [frontend/](frontend/)。更多细节见[架构设计与 TOML 示例](docs/architecture.md)和[监控面板设计稿](docs/design/README.md)。
 
 交互设计参考 [EVE-O-Preview](https://github.com/NekoLi3/eve-o-preview)。本工具只激活选中的单个客户端，不广播键鼠输入，不自动执行游戏操作。
+
+## 许可证
+
+本项目采用 [MIT 许可证](LICENSE)。
