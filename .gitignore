@@ -1,14 +1,57 @@
-node_modules/
-dist/
+# Rust、Tauri 与前端构建产物
 target/
 /gen/
-/.agents/
-/AGENTS.md
-*.log
-*.local
-.bench/
-*.tsbuildinfo
 .cargo-cache/
+node_modules/
+.pnpm-store/
+dist/
+*.tsbuildinfo
+*.exe
+*.msi
+*.pdb
 
+# Python 检测器
 .venv/
 __pycache__/
+*.pyc
+.pytest_cache/
+
+# 运行时配置及本地备份，保留项目清单与锁文件
+settings.toml
+characters.toml
+roi-templates.toml
+layouts.toml
+hotkeys.toml
+rotation.toml
+profiles.toml
+detectors.toml
+bindings.toml
+dashboard.toml
+*.toml.bak
+
+# 环境变量与签名材料
+.env
+.env.*
+!.env.example
+*.local
+*.key
+*.pem
+*.pfx
+*.p12
+
+# 本地测试、诊断与截图
+.bench/
+screenshots/
+captures/
+*.log
+*.dmp
+
+# 本机工作区
+/.agents/
+/AGENTS.md
+/.codex/
+.vs/
+.idea/
+Thumbs.db
+Desktop.ini
+.DS_Store

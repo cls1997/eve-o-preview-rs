@@ -1,4 +1,4 @@
-"""Shared v1 stdio transport. Bounded in-memory ROI references only."""
+"""Shared v1/v2 stdio transport. Bounded in-memory ROI references only."""
 from collections import OrderedDict
 import base64
 import io
