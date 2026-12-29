@@ -125,7 +125,7 @@ export type Status = {
 };
 export const command = <T = void>(op: string, id = "") =>
 	invoke<T>("monitor", { op, id });
-export function useMonitor() {
+export function useMonitor(enabled = true) {
 	const [s, set] = useState<Status>({
 		paused: false,
 		health: {},
@@ -133,6 +133,7 @@ export function useMonitor() {
 		errors: {},
 	});
 	useEffect(() => {
+		if (!enabled) return;
 		let stop = false;
 		let timer: number;
 		async function poll() {
@@ -151,7 +152,7 @@ export function useMonitor() {
 			stop = true;
 			clearTimeout(timer);
 		};
-	}, []);
+	}, [enabled]);
 	return s;
 }
 export function dashboardSize(

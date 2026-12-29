@@ -4,6 +4,8 @@
 
 **v0.2.0 预览版** · Windows x64 · 无边框游戏窗口 · 需要 WebView2 Runtime
 
+Mac 开发版使用 ScreenCaptureKit、Metal 和 AppKit 原生浮窗，已在 M4 Pro 上完成双客户端实测。参见 [macOS 构建与测试](docs/macos.md)。
+
 ## 快速开始
 
 1. 运行 `EVE-O Preview RS_0.2.0_x64-setup.exe` 安装，或直接启动 `eve-o-preview-rs.exe`。从源码开始请看[开发与构建](#开发与构建)。

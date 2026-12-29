@@ -1,9 +1,20 @@
 import { renderToStaticMarkup as render } from "react-dom/server";
 import { expect, it } from "vitest";
-import { Clients } from "./App";
+import { Clients, Permissions } from "./App";
 import { DashboardSettings } from "./Dashboard";
 import type { Client, Model } from "./model";
 
+it("shows only missing Mac permissions", () => {
+	expect(render(<Permissions />)).toBe("");
+	expect(render(<Permissions mask={3} />)).toBe("");
+	expect(render(<Permissions mask={1} />)).toContain("允许辅助功能");
+	expect(render(<Permissions mask={1} />)).not.toContain("允许屏幕录制");
+	expect(render(<Permissions mask={2} />)).toContain("允许屏幕录制");
+	const m = model();
+	m.mac = 3;
+	m.captures.window = "ScreenCaptureKit";
+	expect(render(<Clients m={m} />)).not.toMatch(/WGC|DWM/);
+});
 function model(client: Partial<Client> = {}) {
 	const pilot = { id: "p", name: "Test Pilot" };
 	return {

@@ -1,9 +1,8 @@
 use crate::{clients::Client, pipeline, platform::*, storage::*};
 use std::collections::HashMap;
-use tauri::{
-    AppHandle, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder,
-};
+use tauri::{AppHandle, Manager, Monitor};
+#[cfg(windows)]
+use tauri::{PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 #[derive(Clone, serde::Serialize)]
 pub struct View {
     pub client: String,
@@ -203,58 +202,87 @@ fn border_masks_without_rescaling() {
 }
 
 pub struct Host {
+    #[cfg(windows)]
     window: WebviewWindow,
+    #[cfg(target_os = "macos")]
+    window: NativePanel,
     thumb: Option<Thumbnail>,
     source: String,
+    pixels: (u32, u32),
     shown: bool,
     crop: Option<[i32; 4]>,
     geometry: Option<[i32; 5]>,
+    #[cfg(windows)]
     top: bool,
     caption: Option<(String, f64, i32, i32, i32)>,
+    #[cfg(windows)]
     inset: std::sync::Arc<std::sync::atomic::AtomicI32>,
 }
 impl Drop for Host {
     fn drop(&mut self) {
         self.thumb.take();
+        #[cfg(windows)]
         let _ = self.window.destroy();
     }
 }
 impl Host {
+    #[cfg(target_os = "macos")]
+    pub fn failed(&self, streams: &HashMap<String, String>) -> bool {
+        streams.get(&self.source).is_some_and(|s| s == "failed")
+    }
     pub fn bounds(&self) -> Option<[i32; 4]> {
         let [x, y, w, h, _] = self.geometry?;
         self.shown.then_some([x, y, w, h])
     }
-    pub fn create(app: &AppHandle, label: &str) -> Result<Self, String> {
+    #[cfg(target_os = "macos")]
+    pub fn matches(&self, id: isize, source: isize) -> bool {
+        self.shown && host_id(&self.window) == id && self.source.parse::<isize>() == Ok(source)
+    }
+    #[cfg(target_os = "macos")]
+    pub fn invalidate_position(&mut self) {
+        self.geometry = None;
+    }
+    pub fn create(_app: &AppHandle, _label: &str) -> Result<Self, String> {
+        #[cfg(target_os = "macos")]
+        let window = NativePanel::create()?;
+        #[cfg(windows)]
         let window =
-            WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html?overlay".into()))
+            WebviewWindowBuilder::new(_app, _label, WebviewUrl::App("index.html?overlay".into()))
                 .title("EVE · Preview")
                 .decorations(false)
                 .resizable(false)
                 .shadow(false)
-                .skip_taskbar(true)
+                .skip_taskbar(cfg!(windows))
                 .focused(false)
                 .focusable(false)
                 .visible(false)
                 .always_on_top(true)
                 .build()
                 .map_err(|e| e.to_string())?;
+        #[cfg(windows)]
         let inset = std::sync::Arc::new(std::sync::atomic::AtomicI32::new(0));
-        let offset = inset.clone();
-        let owner = host_id(&window);
-        window.on_window_event(move |event| {
-            if matches!(event, tauri::WindowEvent::Moved(_)) {
-                follow_label(owner, offset.load(std::sync::atomic::Ordering::Relaxed));
-            }
-        });
+        #[cfg(windows)]
+        {
+            let offset = inset.clone();
+            let owner = host_id(&window);
+            window.on_window_event(move |event| {
+                if matches!(event, tauri::WindowEvent::Moved(_)) {
+                    follow_label(owner, offset.load(std::sync::atomic::Ordering::Relaxed));
+                }
+            });
+        }
         Ok(Self {
             caption: None,
+            #[cfg(windows)]
             inset,
             window,
             thumb: None,
             source: String::new(),
+            pixels: (0, 0),
             shown: false,
             crop: None,
             geometry: None,
+            #[cfg(windows)]
             top: true,
         })
     }
@@ -265,6 +293,9 @@ impl Host {
         monitors: &[Monitor],
         menu: bool,
     ) -> Result<(), String> {
+        #[cfg(target_os = "macos")]
+        let win = &mut self.window;
+        #[cfg(windows)]
         let win = &self.window;
         if !v.visible {
             if self.caption.is_some() {
@@ -272,7 +303,10 @@ impl Host {
                 self.caption = None;
             }
             if self.shown {
+                #[cfg(windows)]
                 let _ = win.hide();
+                #[cfg(target_os = "macos")]
+                win.visible(false);
                 self.shown = false;
             }
             self.thumb.take();
@@ -298,42 +332,67 @@ impl Host {
         let geometry = [x, y, w, h, edge];
         let changed = self.geometry != Some(geometry);
         if self.geometry.is_none_or(|old| old[..4] != geometry[..4]) {
+            #[cfg(windows)]
             win.set_position(PhysicalPosition::new(x, y))
                 .map_err(|e| e.to_string())?;
+            #[cfg(windows)]
             win.set_size(PhysicalSize::new(w as u32, h as u32))
                 .map_err(|e| e.to_string())?;
+            #[cfg(target_os = "macos")]
+            win.frame(geometry, d);
         }
+        #[cfg(target_os = "macos")]
+        win.decorate(s.handle, v);
+        #[cfg(windows)]
         if self.top != v.settings.preview.always_on_top {
             self.top = !self.top;
             let _ = win.set_always_on_top(self.top);
         }
-        if self.source != s.id {
+        if self.source != s.id || self.pixels != (s.width, s.height) {
+            self.pixels = (s.width, s.height);
             self.thumb.take();
             self.source = s.id.clone();
         }
-        // The compositor can cover the WebView menu. Restore the thumbnail on close.
-        if menu {
+        // DWM draws over the WebView. Native AppKit menus need no detachment.
+        if cfg!(windows) && menu {
             self.thumb.take();
         } else if changed || self.thumb.is_none() || self.crop != crop {
             if self.thumb.is_none() {
-                self.thumb = Some(Thumbnail::attach(host_id(win), s)?);
+                self.thumb = Some(Thumbnail::attach(
+                    host_id(win),
+                    s,
+                    #[cfg(target_os = "macos")]
+                    v.rect.is_none().then_some([w, h]),
+                    #[cfg(target_os = "macos")]
+                    v.settings.preview.display_fps,
+                )?);
+                self.caption = None;
             }
             if !self.thumb.as_ref().unwrap().update(w, h, edge, crop) {
                 self.thumb.take();
-                return Err("DWM 缩略图更新失败".into());
+                return Err("预览绘制失败".into());
             }
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(thumb) = &mut self.thumb {
+            thumb.limit(v.settings.preview.display_fps);
         }
         self.geometry = Some(geometry);
         self.crop = crop;
         if !self.shown {
+            #[cfg(windows)]
             win.show().map_err(|e| e.to_string())?;
+            #[cfg(target_os = "macos")]
+            win.visible(true);
             self.shown = true;
             // Windows can register a taskbar button when a hidden host is shown again.
+            #[cfg(windows)]
             win.set_skip_taskbar(true).map_err(|e| e.to_string())?;
         }
         let caption = (!menu && v.rect.is_none() && v.settings.preview.show_character_name)
             .then(|| (v.name.clone(), d, w, h, edge));
         if self.caption != caption {
+            #[cfg(windows)]
             self.inset.store(edge, std::sync::atomic::Ordering::Relaxed);
             set_label(win, caption.as_ref().map(|c| c.0.clone()), d, edge)?;
             self.caption = caption;

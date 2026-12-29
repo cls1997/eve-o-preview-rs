@@ -1,0 +1,15 @@
+{
+  "productName": "EVE Preview Check",
+  "identifier": "io.eveopreview.check",
+  "app": {
+    "windows": [
+      {
+        "title": "EVE Preview Check · 双客户端验收",
+        "width": 1060,
+        "height": 724,
+        "minWidth": 840,
+        "minHeight": 580
+      }
+    ]
+  }
+}

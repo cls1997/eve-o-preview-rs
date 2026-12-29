@@ -2,9 +2,30 @@ use crate::{hotkeys, overlays::*, runtime::State, storage::*};
 use std::time::Instant;
 use tauri::{AppHandle, Emitter, WebviewWindow, ipc::Response};
 #[tauri::command]
+pub fn request_permission(window: WebviewWindow, screen: bool) {
+    if window.label() == "main" {
+        #[cfg(target_os = "macos")]
+        crate::platform::request(screen);
+        #[cfg(windows)]
+        let _ = screen;
+    }
+}
+#[cfg(all(debug_assertions, target_os = "macos"))]
+pub static PANEL_CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+#[tauri::command]
 pub fn status(state: tauri::State<State>) -> serde_json::Value {
     let m = state.data.lock();
     let mut result = serde_json::to_value(&*m).unwrap();
+    #[cfg(target_os = "macos")]
+    {
+        #[cfg(debug_assertions)]
+        PANEL_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        #[cfg(feature = "mac-acceptance")]
+        {
+            result["acceptance"] = serde_json::json!(true);
+        }
+        result["mac"] = serde_json::json!(crate::platform::permissions());
+    }
     result["directory"] = serde_json::json!(state.store.0);
     result["positions"] =
         serde_json::json!(m.views.values().map(|v| &v.layout).collect::<Vec<_>>());
@@ -34,6 +55,9 @@ pub fn snapshot(
         (c, m.config.settings.preview.fps)
     };
     let start = Instant::now();
+    #[cfg(target_os = "macos")]
+    let capture = crate::platform::Snapshot::new(&client.source, fps)?;
+    #[cfg(windows)]
     let capture = crate::detector::capture::Lease::acquire(state, &client.source, fps)?;
     loop {
         if start.elapsed() >= timeout {
@@ -51,6 +75,9 @@ pub fn snapshot(
                 return Err("窗口已变化或快照已取消".into());
             }
         }
+        #[cfg(target_os = "macos")]
+        let frame = capture.frame()?;
+        #[cfg(windows)]
         let frame = capture.slot.read().clone().filter(|f| f.at >= start);
         if let Some(f) = frame {
             drop(capture);
@@ -59,6 +86,7 @@ pub fn snapshot(
             }
             return Ok(f.packet(None, 0));
         }
+        #[cfg(windows)]
         if capture.finished() {
             return Err("WGC 会话已结束".into());
         }
@@ -89,7 +117,9 @@ pub async fn save(
     config: Config,
     revision: u64,
 ) -> Result<(), String> {
+    #[cfg(windows)]
     let mut config = config;
+    #[cfg(windows)]
     state.monitor.lock().normalize(&mut config);
     config.validate().map_err(|e| e.to_string())?;
     let s = state.inner().clone();
@@ -123,6 +153,12 @@ pub async fn save(
 #[tauri::command]
 pub async fn action(state: tauri::State<'_, State>, target: String) -> Result<(), String> {
     let s = state.inner().clone();
+    #[cfg(all(target_os = "macos", feature = "mac-acceptance"))]
+    if target == "mac-live" {
+        return tauri::async_runtime::spawn_blocking(move || crate::mac_live::run(s))
+            .await
+            .map_err(|e| e.to_string())?;
+    }
     tauri::async_runtime::spawn_blocking(move || s.dispatch(&target))
         .await
         .map_err(|e| e.to_string())
@@ -170,53 +206,65 @@ pub async fn overlay_action(
         }
         return Ok(());
     }
+    let mut l = v.layout.clone();
+    if matches!(op.as_str(), "follow" | "move") && !v.locked {
+        let cursor = app.cursor_position().map_err(|e| e.to_string())?;
+        let x = (cursor.x as i32).saturating_sub(dx);
+        let y = (cursor.y as i32).saturating_sub(dy);
+        if op == "follow" {
+            return window
+                .set_position(tauri::PhysicalPosition::new(x, y))
+                .map_err(|e| e.to_string());
+        }
+        let m = app
+            .monitor_from_point(x as f64, y as f64)
+            .ok()
+            .flatten()
+            .or_else(|| window.current_monitor().ok().flatten())
+            .ok_or("找不到显示器")?;
+        let g = &v.settings.layout;
+        let others: Vec<_> = state
+            .data
+            .lock()
+            .bounds
+            .iter()
+            .filter(|(k, _)| k.as_str() != window.label())
+            .map(|(_, r)| *r)
+            .collect();
+        let d = m.scale_factor();
+        let [w, h, _] = extent(&v, d);
+        let origin = m.work_area().position;
+        l.monitor = monitor_name(&m);
+        [l.x, l.y] = snap(g, d, [origin.x, origin.y], [x, y, w, h], &others);
+        // A drop can snap back to the cached host geometry, so apply it even when unchanged.
+        let area = m.work_area();
+        let left = origin.x
+            + ((l.x as f64 * d).round() as i32).clamp(0, (area.size.width as i32 - w).max(0));
+        let top = origin.y
+            + ((l.y as f64 * d).round() as i32).clamp(0, (area.size.height as i32 - h).max(0));
+        window
+            .set_position(tauri::PhysicalPosition::new(left, top))
+            .map_err(|e| e.to_string())?;
+        return save_overlay(&state, &v, l);
+    }
+    overlay_option(&app, &state, &v, &op, dx)
+}
+
+pub(crate) fn overlay_option(
+    app: &AppHandle,
+    state: &State,
+    v: &View,
+    op: &str,
+    dx: i32,
+) -> Result<(), String> {
     if op == "editor" {
-        panel(&app);
+        panel(app);
         app.emit_to("main", "edit-roi", &v.client)
             .map_err(|e| e.to_string())?;
         return Ok(());
     }
     let mut l = v.layout.clone();
-    match op.as_str() {
-        "follow" | "move" if !v.locked => {
-            let cursor = app.cursor_position().map_err(|e| e.to_string())?;
-            let x = (cursor.x as i32).saturating_sub(dx);
-            let y = (cursor.y as i32).saturating_sub(dy);
-            if op == "follow" {
-                return window
-                    .set_position(tauri::PhysicalPosition::new(x, y))
-                    .map_err(|e| e.to_string());
-            }
-            let m = app
-                .monitor_from_point(x as f64, y as f64)
-                .ok()
-                .flatten()
-                .or_else(|| window.current_monitor().ok().flatten())
-                .ok_or("找不到显示器")?;
-            let g = &v.settings.layout;
-            let others: Vec<_> = state
-                .data
-                .lock()
-                .bounds
-                .iter()
-                .filter(|(k, _)| k.as_str() != window.label())
-                .map(|(_, r)| *r)
-                .collect();
-            let d = m.scale_factor();
-            let [w, h, _] = extent(&v, d);
-            let origin = m.work_area().position;
-            l.monitor = monitor_name(&m);
-            [l.x, l.y] = snap(g, d, [origin.x, origin.y], [x, y, w, h], &others);
-            // A drop can snap back to the cached host geometry, so apply it even when unchanged.
-            let area = m.work_area();
-            let left = origin.x
-                + ((l.x as f64 * d).round() as i32).clamp(0, (area.size.width as i32 - w).max(0));
-            let top = origin.y
-                + ((l.y as f64 * d).round() as i32).clamp(0, (area.size.height as i32 - h).max(0));
-            window
-                .set_position(tauri::PhysicalPosition::new(left, top))
-                .map_err(|e| e.to_string())?;
-        }
+    match op {
         "resize" if !v.locked && v.rect.is_none() => {
             l.width = (l.width as i32).saturating_add(dx).clamp(80, 4096) as u32;
         }
@@ -243,6 +291,10 @@ pub async fn overlay_action(
         }
         _ => return Ok(()),
     }
+    save_overlay(state, v, l)
+}
+
+pub(crate) fn save_overlay(state: &State, v: &View, l: Layout) -> Result<(), String> {
     let mut m = state.data.lock();
     let list = &mut m.config.layouts.overlays;
     list.retain(|p| p.character_id != v.client || p.roi_id != v.roi);

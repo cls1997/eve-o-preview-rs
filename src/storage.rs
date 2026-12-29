@@ -28,6 +28,7 @@ macro_rules! model {
 }
 model!(Preview {
     fps: u32 = 10,
+    display_fps: u32 = 15,
     width: u32 = 320,
     always_on_top: bool = true,
     show_character_name: bool = true,
@@ -151,6 +152,7 @@ pub enum Density {
     Compact,
 }
 model!(Dashboard{auto_fit:bool=true,compact_auto_fit:bool=true,mode:Density=Density::Standard,header:bool=false,opacity:u8=92,compact_size:Vec<i32>=vec![],columns:Vec<Column>=vec![],order:Vec<String>=vec![],locked:bool=false,visible:bool=false,geometry:Vec<i32>=vec![]});
+#[cfg(windows)]
 impl Dashboard {
     pub fn auto(&self) -> bool {
         match self.mode {
@@ -289,6 +291,7 @@ impl Config {
         let roi =
             |r: &Roi| good(&r.id) && !r.name.trim().is_empty() && r.rect.valid() && scale(r.scale);
         if !(5..=15).contains(&s.preview.fps)
+            || !(1..=60).contains(&s.preview.display_fps)
             || !(80..=4096).contains(&s.preview.width)
             || !(1..=256).contains(&s.layout.grid_size)
             || !(1..=128).contains(&s.layout.edge_distance)
@@ -400,6 +403,7 @@ fn read<T: DeserializeOwned + Default>(p: &Path) -> Result<T, Error> {
 }
 pub struct Store(pub PathBuf);
 impl Store {
+    #[cfg(any(windows, test))]
     pub fn migrate(&self, old: &Path) -> Result<(), String> {
         if self.0.try_exists().map_err(|e| e.to_string())?
             || !old.try_exists().map_err(|e| e.to_string())?
@@ -531,6 +535,23 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn separate_refresh_limits() {
+        let mut config = Config::default();
+        config.settings.preview = toml::from_str("fps = 7").unwrap();
+        assert_eq!(config.settings.preview.display_fps, 15);
+        config.settings.preview.display_fps = 30;
+        let restored: Settings =
+            toml::from_str(&toml::to_string(&config.settings).unwrap()).unwrap();
+        assert_eq!(
+            (restored.preview.fps, restored.preview.display_fps),
+            (7, 30)
+        );
+        for invalid in [0, 61] {
+            config.settings.preview.display_fps = invalid;
+            assert!(config.validate().is_err());
+        }
+    }
     #[test]
     fn local_lock_precedes_global_across_reload() {
         let mut layout: Layout = toml::from_str("locked = false").unwrap();

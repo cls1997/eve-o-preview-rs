@@ -63,7 +63,7 @@ function Workspace({ m, c }: { m: Model; c: Character }) {
 		[zoom, setZoom] = useState(1),
 		[name, setName] = useState(""),
 		[id, setId] = useState("");
-	const status = useMonitor();
+	const status = useMonitor(m.mac === undefined);
 	const [region, setRegion] = useState("");
 	const current = c.rois.find((r) => r.id === region) ?? c.rois[0];
 	const request = useApp((s) => s.createRoi);
@@ -473,7 +473,10 @@ function Workspace({ m, c }: { m: Model; c: Character }) {
 								type="button"
 								onClick={() => {
 									choose(r, true);
-									if (!confirm("同时复制检测器关联？取消则仅复制区域。"))
+									if (
+										m.mac !== undefined ||
+										!confirm("同时复制检测器关联？取消则仅复制区域。")
+									)
 										copy("");
 								}}
 							>
@@ -486,9 +489,11 @@ function Workspace({ m, c }: { m: Model; c: Character }) {
 										value=""
 										onChange={(e) => {
 											const target = e.target.value;
-											const withLinks = confirm(
-												"同时复制到目标角色的检测器关联？取消则仅复制区域。",
-											);
+											const withLinks =
+												m.mac === undefined &&
+												confirm(
+													"同时复制到目标角色的检测器关联？取消则仅复制区域。",
+												);
 											void edit((conf) => {
 												const p = conf.roster.characters.find(
 													(x) => x.id === target,
@@ -525,7 +530,13 @@ function Workspace({ m, c }: { m: Model; c: Character }) {
 							<button
 								type="button"
 								onClick={() => {
-									if (window.confirm("删除此 ROI 及其所有检测器关联？")) {
+									if (
+										window.confirm(
+											m.mac !== undefined
+												? "删除此 ROI？"
+												: "删除此 ROI 及其所有检测器关联？",
+										)
+									) {
 										void edit((conf) => {
 											const p = conf.roster.characters.find(
 												(a) => a.id === c.id,
@@ -544,7 +555,9 @@ function Workspace({ m, c }: { m: Model; c: Character }) {
 								删除
 							</button>
 						</div>
-						<Links m={m} pilot={c.id} roi={r.id} s={status} />
+						{m.mac === undefined && (
+							<Links m={m} pilot={c.id} roi={r.id} s={status} />
+						)}
 					</div>
 				))}
 			</div>

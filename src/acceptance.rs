@@ -1,4 +1,6 @@
-use crate::{clients::role, pipeline::Slot, platform::*, storage::Rect};
+#[cfg(windows)]
+use crate::{clients::role, storage::Rect};
+use crate::{pipeline::Slot, platform::*};
 use std::time::{Duration, Instant};
 #[test]
 fn consumers_only_observe_latest_frame() {
@@ -57,7 +59,7 @@ fn independent_layouts_and_one_source() {
     );
     assert_eq!(views.values().filter(|v| v.crop.is_none()).count(), 1);
     for view in views.values() {
-        for dpi in [1., 1.25, 1.5] {
+        for dpi in [1., 1.25, 1.5, 2.] {
             let mut v = view.clone();
             let size = crate::overlays::extent(&v, dpi);
             v.settings.highlight.width = 16;
@@ -173,6 +175,7 @@ fn switch_live() {
     assert!(ok >= 99 && wrong == 0);
 }
 #[test]
+#[cfg(windows)]
 #[ignore = "requires live EVE clients, no activation or disk capture"]
 fn capture_only() {
     let sources = Desktop::list();

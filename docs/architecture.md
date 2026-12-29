@@ -1,6 +1,6 @@
 # EVE-O Preview RS v0.2.0 架构设计
 
-Rust 主程序和 Tauri 配置位于仓库根目录，React 控制面板和浮窗界面位于 `frontend/`。全局预览及独立 ROI 浮窗均使用 DWM。WGC 按需提供快照与检测像素。
+Rust 主程序和 Tauri 配置位于仓库根目录，React 控制面板和 Windows 浮窗界面位于 `frontend/`。Windows 全局预览及独立 ROI 浮窗均使用 DWM。WGC 按需提供快照与检测像素。Mac 开发版的整窗预览和 ROI 使用 AppKit 原生浮窗，事件与绘制实现位于 `src/platform/mac/`。
 
 ## 职责与数据流
 
@@ -11,7 +11,7 @@ EVE 客户区 → DWM ┬─ 全客户区 → 全局预览
 共享 WGC → ROI 裁切 → Binding 门控与队列 → Detector → 指标状态 → Dashboard
 ```
 
-Tauri v2 承载 React、TypeScript、Zustand、Tailwind CSS 和 shadcn/ui。Rust 使用独立管理线程和 Tauri 异步运行时管理后台任务，thiserror 区分错误，tracing 记录诊断信息。系统操作集中在平台适配层。Windows 使用 windows 和 windows-capture，WGC 直接请求 RGBA8，Rust 依据行跨度复制原始快照，仅送检时编码 PNG。macOS 未来可接入 ScreenCaptureKit 和 Accessibility，当前不引入其运行时。
+Tauri v2 承载 React、TypeScript、Zustand、Tailwind CSS 和 shadcn/ui。Rust 使用独立管理线程和 Tauri 异步运行时管理后台任务，thiserror 区分错误，tracing 记录诊断信息。系统操作集中在平台适配层。Windows 使用 windows 和 windows-capture，WGC 直接请求 RGBA8，Rust 依据行跨度复制原始快照，仅送检时编码 PNG。macOS 开发版使用 ScreenCaptureKit、Metal 和辅助功能。[Mac 端说明](macos.md)列出了平台差异、构建及验收方法。
 
 | 接口 | 职责与生命周期 |
 | --- | --- |
@@ -20,7 +20,7 @@ Tauri v2 承载 React、TypeScript、Zustand、Tailwind CSS 和 shadcn/ui。Rust
 | `WindowCapturer` | 按需启动捕获，报告尺寸变化、停帧和关闭，取消后释放会话 |
 | `OverlayRenderer` | 创建、更新、显示、隐藏、销毁预览及 ROI 宿主 |
 
-## 预览路径与资源管理
+## Windows 预览路径与资源管理
 
 - **DWM 显示**。每个可见浮窗注册一张客户区缩略图。全局预览按整个客户区推导外框比例。按边框物理宽度同步裁去目标边缘和相应源像素（取最近整像素），不将完整画面挤入内框。默认行距至少为最高预览高度加 8，保留已有布局坐标，ROI 用 DWM_TNP_RECTSOURCE 指定半开区间。源矩形改变时即使目标尺寸不变也更新。预览宽度按逻辑像素换算，ROI 目标尺寸为源像素乘倍率。隐藏、暂停、换源或销毁时释放缩略图。刷新由系统控制，失败报告错误，不自动切换为持续捕获。
 - **WGC 快照**。主面板获取或刷新时验证角色、窗口及最小化状态。同源请求共享捕获会话。工作线程取请求后的新帧，释放本次引用后返回二进制数据。启动失败、等待超时（4 秒）、暂停、窗口变化或退出均清理请求。浮窗不请求帧。
@@ -69,6 +69,7 @@ schema_version = 1
 [preview]
 width = 320
 fps = 10
+display_fps = 15 # 仅 macOS 的预览及 ROI 显示上限，允许 1 至 60
 always_on_top = true
 show_character_name = true
 hide_when_inactive = true

@@ -1,4 +1,13 @@
+#[cfg(target_os = "macos")]
+mod instance;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(windows)]
 use crate::pipeline::Slot;
+#[cfg(target_os = "macos")]
+pub use instance::acquire_instance;
+#[cfg(target_os = "macos")]
+pub use macos::*;
 use serde::Serialize;
 #[cfg(windows)]
 mod windows;
@@ -6,7 +15,7 @@ mod windows;
 pub use windows::{
     Desktop, Job, Thumbnail, follow_label, host_id, observe_dashboard_resize, set_label,
 };
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq)]
 pub struct Source {
     pub id: String,
     pub title: String,
@@ -23,6 +32,7 @@ pub trait WindowEnumerator {
 pub trait WindowSwitcher {
     fn activate(source: &Source) -> Result<(), String>;
 }
+#[cfg(windows)]
 pub trait WindowCapturer {
     fn start(source: &Source, slot: Slot, fps: u32) -> Result<Self, String>
     where
@@ -30,7 +40,12 @@ pub trait WindowCapturer {
     fn finished(&self) -> bool;
 }
 pub trait OverlayRenderer {
-    fn attach(host: isize, source: &Source) -> Result<Self, String>
+    fn attach(
+        host: isize,
+        source: &Source,
+        #[cfg(target_os = "macos")] preview_size: Option<[i32; 2]>,
+        #[cfg(target_os = "macos")] fps: u32,
+    ) -> Result<Self, String>
     where
         Self: Sized;
     fn update(&self, w: i32, h: i32, inset: i32, crop: Option<[i32; 4]>) -> bool;

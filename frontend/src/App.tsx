@@ -107,7 +107,7 @@ function ClientCard({ c, m }: { c: Client; m: Model }) {
 			<div className="line lower">
 				{pilot && !c.conflict && !c.temporary ? (
 					<>
-						<label title="控制此角色的 DWM 预览浮窗">
+						<label title="控制此角色的实时预览浮窗">
 							<input
 								type="checkbox"
 								className="switch"
@@ -124,8 +124,15 @@ function ClientCard({ c, m }: { c: Client; m: Model }) {
 							全局预览
 						</label>
 						{!m.paused && m.captures[c.source.id] && (
-							<span className="sampling" title="WGC 正在为快照或检测采样">
-								<Activity size={14} /> WGC
+							<span
+								className="sampling"
+								title={
+									m.mac === undefined
+										? "WGC 正在为快照或检测采样"
+										: "此窗口的捕获流正在运行"
+								}
+							>
+								<Activity size={14} /> {m.mac === undefined ? "WGC" : "捕获中"}
 							</span>
 						)}
 						<div className="grow" />
@@ -173,6 +180,41 @@ function ClientCard({ c, m }: { c: Client; m: Model }) {
 				</form>
 			)}
 		</article>
+	);
+}
+export function Permissions({ mask }: { mask?: number }) {
+	if (mask === undefined || mask === 3) return null;
+	return (
+		<section className="panel" aria-label="macOS 权限">
+			<h2>允许访问 EVE 窗口</h2>
+			{!(mask & 1) && (
+				<div className="line setting">
+					<span className="grow">屏幕录制用于窗口预览与 ROI 框选</span>
+					<Button
+						onClick={() =>
+							void invoke("request_permission", { screen: true }).catch(report)
+						}
+					>
+						允许屏幕录制
+					</Button>
+				</div>
+			)}
+			{!(mask & 2) && (
+				<div className="line setting">
+					<span className="grow">辅助功能用于切换角色和确认当前窗口</span>
+					<Button
+						onClick={() =>
+							void invoke("request_permission", { screen: false }).catch(report)
+						}
+					>
+						允许辅助功能
+					</Button>
+				</div>
+			)}
+			<small>
+				在系统设置 › 隐私与安全性中授权。如果系统提示，请退出并重新打开应用。
+			</small>
+		</section>
 	);
 }
 export function Clients({ m }: { m: Model }) {
@@ -567,14 +609,26 @@ function Settings({ m, app }: { m: Model; app: boolean }) {
 					</section>
 					<section className="panel">
 						<h2>
-							<Activity size={16} /> 快照与检测
+							<Activity size={16} />{" "}
+							{m.mac === undefined ? "快照与检测" : "显示与采样"}
 						</h2>
-						{num("WGC 采样上限 · FPS", p.fps, 5, 15, (v) => {
-							p.fps = v;
-						})}
+						{m.mac !== undefined &&
+							num("预览与 ROI 上限 · FPS", p.display_fps ?? 15, 1, 60, (v) => {
+								p.display_fps = v;
+							})}
+						{num(
+							m.mac === undefined ? "WGC 采样上限 · FPS" : "采样上限 · FPS",
+							p.fps,
+							5,
+							15,
+							(v) => {
+								p.fps = v;
+							},
+						)}
 						<small>
-							可设为 5–15 FPS，仅限制框选快照和检测任务的采样频率。预览和 ROI
-							浮窗由 DWM 刷新。
+							{m.mac === undefined
+								? "可设为 5–15 FPS，仅限制框选快照和检测任务的采样频率。预览和 ROI 浮窗由 DWM 刷新。"
+								: "显示上限为 1–60 FPS，默认 15。采样单独设置为 5–15 FPS。框选时按需获取快照。"}
 						</small>
 					</section>
 				</div>
@@ -606,9 +660,22 @@ function Settings({ m, app }: { m: Model; app: boolean }) {
 							<dd>{m.directory}</dd>
 						</div>
 						<div className="line setting">
-							<dt className="grow">WGC 捕获会话</dt>
+							<dt className="grow">
+								{m.mac === undefined
+									? "WGC 捕获会话"
+									: "ScreenCaptureKit 捕获流"}
+							</dt>
 							<dd>{Object.keys(m.captures).length}</dd>
 						</div>
+						{m.mac !== undefined &&
+							m.clients
+								.filter((c) => m.captures[c.source.id])
+								.map((c) => (
+									<div className="line setting" key={c.source.id}>
+										<dt className="grow">{c.name}</dt>
+										<dd>{m.captures[c.source.id]}</dd>
+									</div>
+								))}
 					</dl>
 				</>
 			)}
@@ -642,8 +709,10 @@ export default function App() {
 					<span>RS</span>
 				</div>
 				{[
-					{ title: "工作区", pages: [0, 9] },
-					{ title: "区域与检测", pages: [1, 10, 8] },
+					{ title: "工作区", pages: m.mac === undefined ? [0, 9] : [0] },
+					m.mac === undefined
+						? { title: "区域与检测", pages: [1, 10, 8] }
+						: { title: "区域", pages: [1] },
 					{ title: "浮窗与布局", pages: [3, 5] },
 					{ title: "快捷键", pages: [2, 4, 6] },
 				].map((group) => (
@@ -713,7 +782,11 @@ export default function App() {
 						)}
 					</Button>
 					<Button
-						title="暂停期间会隐藏预览和 ROI 浮窗，并暂停检测"
+						title={
+							m.mac === undefined
+								? "暂停期间会隐藏预览和 ROI 浮窗，并暂停检测"
+								: "暂停期间会隐藏预览和 ROI 浮窗"
+						}
 						data-paused={m.paused}
 						onClick={() => action("pause")}
 					>
@@ -745,6 +818,24 @@ export default function App() {
 						</div>
 					)}
 				</header>
+				{(page === 0 || page === 7) && <Permissions mask={m.mac} />}
+				{m.acceptance && page === 0 && (
+					<section className="panel">
+						<div className="line">
+							<b className="grow">双客户端实机验收 · 临时配置</b>
+							<Button
+								disabled={m.mac !== 3 || m.clients.length !== 2}
+								onClick={() => void action("mac-live")}
+							>
+								开始验收
+							</Button>
+						</div>
+						<small>
+							将临时创建两个 ROI、获取快照并往返切窗 10
+							次。暂停可中止，测试不会保存截图或角色配置。
+						</small>
+					</section>
+				)}
 				{page === 8 ? (
 					<Registry m={m} />
 				) : page === 9 ? (

@@ -4,6 +4,7 @@ use std::sync::{
     atomic::{AtomicU32, Ordering},
 };
 use std::time::Instant;
+#[cfg(any(windows, test))]
 pub type Slot = Arc<parking_lot::RwLock<Option<Frame>>>;
 pub fn serial() -> u32 {
     static N: AtomicU32 = AtomicU32::new(1);

@@ -64,7 +64,7 @@ export function ShortcutButton({
 				report(e);
 			});
 	}
-	const label = hint || shortcutLabel(value) || "点击录入";
+	const label = shortcutLabel(hint || value) || "点击录入";
 	return (
 		<span className="inline-flex items-center gap-1">
 			<button

@@ -31,6 +31,7 @@ export type Settings = {
 	preview: {
 		width: number;
 		fps: number;
+		display_fps?: number;
 
 		show_character_name: boolean;
 		always_on_top: boolean;
@@ -90,6 +91,8 @@ export type Config = import("./monitor").MonitorConfig & {
 	};
 };
 export type Model = {
+	mac?: number;
+	acceptance?: boolean;
 	directory: string;
 	positions: Layout[];
 	config: Config;

@@ -1,6 +1,9 @@
 import { expect, it } from "vitest";
 import { shortcut, readable, shortcutLabel } from "./shortcut";
 const mods = { ctrlKey: true, altKey: true, shiftKey: false, metaKey: false };
+it("keeps modifier codes in storage and shows Mac symbols", () => {
+	expect(shortcutLabel("Ctrl+Alt+Shift+Super+1", true)).toBe("⌃⌥⇧⌘1");
+});
 it("records physical combinations", () => {
 	expect(shortcut("Digit1", mods).value).toBe("Ctrl+Alt+1");
 	expect(shortcut("Numpad1", mods).value).toBe("Ctrl+Alt+Numpad1");
@@ -17,7 +20,9 @@ it("normalizes registered shortcuts", () => {
 	expect(readable("Escape")).toBe("Escape");
 });
 it("keeps saved modifiers visible when choosing between account shortcuts", () => {
-	expect(shortcutLabel("Ctrl+1")).toBe("Ctrl+1");
-	expect(shortcutLabel("Ctrl+Alt+Shift+Left")).toBe("Ctrl+Alt+Shift+Left");
-	expect(shortcutLabel("Ctrl+Super+1")).toBe("Ctrl+Win+1");
+	expect(shortcutLabel("Ctrl+1", false)).toBe("Ctrl+1");
+	expect(shortcutLabel("Ctrl+Alt+Shift+Left", false)).toBe(
+		"Ctrl+Alt+Shift+Left",
+	);
+	expect(shortcutLabel("Ctrl+Super+1", false)).toBe("Ctrl+Win+1");
 });

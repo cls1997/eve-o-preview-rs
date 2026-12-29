@@ -8,11 +8,16 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
+#[cfg(windows)]
+use tauri::Manager;
 #[derive(serde::Serialize, Default)]
 pub struct Model {
     pub config: Config,
     pub clients: Vec<Client>,
+    #[cfg(all(target_os = "macos", feature = "mac-acceptance"))]
+    #[serde(skip)]
+    pub scans: u64,
     pub active: String,
     #[serde(skip)]
     pub last_game: String,
@@ -60,7 +65,9 @@ impl Model {
 }
 pub struct Shared {
     pub data: Mutex<Model>,
+    #[cfg(windows)]
     pub pool: crate::detector::capture::Pool,
+    #[cfg(windows)]
     pub monitor: Mutex<crate::detector::Monitor>,
     pub store: Store,
     pub stop: AtomicBool,
@@ -82,7 +89,9 @@ impl Shared {
         }
         Arc::new(Self {
             data: Mutex::new(model),
+            #[cfg(windows)]
             pool: Default::default(),
+            #[cfg(windows)]
             monitor: Default::default(),
             store,
             stop: AtomicBool::new(false),
@@ -155,24 +164,131 @@ impl Shared {
         }
     }
 }
+#[cfg(target_os = "macos")]
+fn panel_action(
+    app: &AppHandle,
+    state: &State,
+    hosts: &mut HashMap<String, Host>,
+    monitors: &[tauri::Monitor],
+    event: PanelEvent,
+) -> Result<(), String> {
+    let Some((label, host)) = hosts
+        .iter_mut()
+        .find(|(_, h)| h.matches(event.id, event.source))
+    else {
+        return Ok(());
+    };
+    let (view, source) = {
+        let m = state.data.lock();
+        let Some(v) = m.views.get(label).filter(|v| v.visible) else {
+            return Ok(());
+        };
+        let Some(c) = m
+            .clients
+            .iter()
+            .find(|c| c.id == v.client && c.source.handle == event.source && !c.conflict)
+        else {
+            return Ok(());
+        };
+        (v.clone(), c.source.clone())
+    };
+    match event.op {
+        "activate" => {
+            let state = state.clone();
+            std::thread::spawn(move || {
+                if let Err(e) = Desktop::activate(&source) {
+                    state.data.lock().error = e;
+                }
+            });
+            Ok(())
+        }
+        "move" => {
+            host.invalidate_position();
+            if view.locked {
+                return Ok(());
+            }
+            let (x, y) = (event.x, event.y);
+            let monitor = monitors
+                .iter()
+                .filter(|m| m.scale_factor() == event.scale)
+                .min_by_key(|m| {
+                    let p = m.position();
+                    let s = m.size();
+                    let dx = x as i64 - (x as i64).clamp(p.x as i64, p.x as i64 + s.width as i64);
+                    let dy = y as i64 - (y as i64).clamp(p.y as i64, p.y as i64 + s.height as i64);
+                    dx.abs() + dy.abs()
+                })
+                .ok_or("找不到显示器")?;
+            let origin = monitor.work_area().position;
+            let d = monitor.scale_factor();
+            let [w, h, _] = extent(&view, d);
+            let others: Vec<_> = state
+                .data
+                .lock()
+                .bounds
+                .iter()
+                .filter(|(k, _)| *k != label)
+                .map(|(_, r)| *r)
+                .collect();
+            let mut layout = view.layout.clone();
+            layout.monitor = monitor_name(monitor);
+            [layout.x, layout.y] = snap(
+                &view.settings.layout,
+                d,
+                [origin.x, origin.y],
+                [x, y, w, h],
+                &others,
+            );
+            crate::commands::save_overlay(state, &view, layout)
+        }
+        op => crate::commands::overlay_option(app, state, &view, op, event.x),
+    }
+}
 pub fn run(app: AppHandle, state: State) {
     let mut hosts: HashMap<String, Host> = HashMap::new();
+    #[cfg(target_os = "macos")]
+    let events = panel_events();
     let mut last_seen = Instant::now();
     let mut poll = None;
     let mut monitors = vec![];
+    #[cfg(target_os = "macos")]
+    let mut can_check_focus = false;
     while !state.stop.load(Ordering::Relaxed) {
+        #[cfg(target_os = "macos")]
+        for event in events.try_iter() {
+            if let Err(error) = panel_action(&app, &state, &mut hosts, &monitors, event) {
+                state.data.lock().error = error;
+            }
+        }
         if poll.is_none_or(|t: Instant| t.elapsed() >= Duration::from_secs(1)) {
             let sources = Desktop::list();
+            #[cfg(target_os = "macos")]
+            {
+                can_check_focus = crate::platform::permissions() & 2 != 0;
+                let (mut streams, error) = crate::platform::status();
+                hosts.retain(|_, host| !host.failed(&streams));
+                streams.retain(|_, state| state != "failed");
+                let mut model = state.data.lock();
+                model.captures = streams;
+                if !error.is_empty() {
+                    model.error = error;
+                }
+            }
             monitors = app.available_monitors().unwrap_or_default();
             let mut m = state.data.lock();
             let prev = m.config.roster.characters.len();
             let Model { config, manual, .. } = &mut *m;
             m.clients = refresh(config, sources, manual);
+            #[cfg(all(target_os = "macos", feature = "mac-acceptance"))]
+            {
+                m.scans += 1;
+            }
             if prev != m.config.roster.characters.len() {
                 m.changed()
             }
             poll = Some(Instant::now());
         }
+        #[cfg(windows)]
         if let Err(e) = crate::detector::window::sync(&app, &state, &monitors) {
             let mut m = state.data.lock();
             m.error = e.to_string();
@@ -196,6 +312,8 @@ pub fn run(app: AppHandle, state: State) {
             }
             let p = &m.config.settings.preview;
 
+            #[cfg(target_os = "macos")]
+            let ours = ours || !can_check_focus;
             let visible = !m.hidden
                 && (!p.hide_when_inactive
                     || ours
@@ -211,7 +329,10 @@ pub fn run(app: AppHandle, state: State) {
             m.menus.retain(|key| views.contains_key(key));
             (views, m.clients.clone(), m.menus.clone())
         };
+        #[cfg(windows)]
         hosts.retain(|k, _| views.contains_key(k) && app.get_webview_window(k).is_some());
+        #[cfg(target_os = "macos")]
+        hosts.retain(|k, _| views.contains_key(k));
         for (label, v) in &views {
             if !hosts.contains_key(label) && v.visible {
                 match Host::create(&app, label) {

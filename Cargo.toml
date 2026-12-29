@@ -8,6 +8,7 @@ default-run = "eve-o-preview-rs"
 [features]
 custom-protocol = ["tauri/custom-protocol"]
 simulator = []
+mac-acceptance = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

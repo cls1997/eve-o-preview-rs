@@ -32,6 +32,15 @@ export function readable(raw: string) {
 }
 
 // Saved shortcuts already contain the user-facing modifiers, unlike native events.
-export function shortcutLabel(value: string) {
+export function shortcutLabel(
+	value: string,
+	mac = typeof navigator !== "undefined" && /Mac/.test(navigator.platform),
+) {
+	if (mac)
+		return value
+			.replace("Ctrl+", "⌃")
+			.replace("Alt+", "⌥")
+			.replace("Shift+", "⇧")
+			.replace("Super+", "⌘");
 	return value.replace("Super+", "Win+");
 }
