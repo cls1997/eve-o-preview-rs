@@ -49,7 +49,6 @@ captures/
 
 # 本机工作区
 /.agents/
-/AGENTS.md
 /.codex/
 .vs/
 .idea/
