@@ -30,4 +30,4 @@
 
 - 提交遵循 [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)。类型和可选范围使用英文，摘要使用中文，例如 `fix(hud): 修复未知读数导致的滚动条`。功能用 `feat`，修复用 `fix`，文档、测试和工作流分别用 `docs`、`test` 和 `ci`。破坏性变更用 `!` 或 `BREAKING CHANGE:` 标注并说明迁移方法。
 - 提交前用 `git diff --cached --check` 和 `git diff --cached --stat` 核对提交范围。不要提交私钥、凭据或本地验收记录。
-- 按[发布说明](docs/release.md)核对版本和稳定版标签。推送 `vX.Y.Z` 会触发 [GitHub Actions](.github/workflows/ci.yml) 检查、签名打包、清单验签并生成草稿。正式包禁止启用 `simulator`。不要在日志中输出签名密钥，发布前核对三个附件。
+- 按[发布说明](docs/release.md)核对版本和稳定版标签。推送 `vX.Y.Z` 会触发 [GitHub Actions](.github/workflows/ci.yml) 检查、签名打包、清单验签并生成草稿。正式包禁止启用 `simulator`。不要在日志中输出签名密钥，发布前核对免安装版、安装包、安装包签名和更新清单四个附件。
