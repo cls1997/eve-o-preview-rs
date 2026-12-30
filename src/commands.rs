@@ -56,7 +56,7 @@ pub fn snapshot(
     };
     let start = Instant::now();
     #[cfg(target_os = "macos")]
-    let capture = crate::platform::Snapshot::new(&client.source, fps)?;
+    let mut capture = crate::platform::Snapshot::new(&client.source, fps)?;
     #[cfg(windows)]
     let capture = crate::detector::capture::Lease::acquire(state, &client.source, fps)?;
     loop {
@@ -76,9 +76,12 @@ pub fn snapshot(
             }
         }
         #[cfg(target_os = "macos")]
-        let frame = capture.frame()?;
+        if let Some(packet) = capture.packet()? {
+            return Ok(packet);
+        }
         #[cfg(windows)]
         let frame = capture.slot.read().clone().filter(|f| f.at >= start);
+        #[cfg(windows)]
         if let Some(f) = frame {
             drop(capture);
             if (f.width, f.height) != (client.source.width, client.source.height) {

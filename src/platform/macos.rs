@@ -2,7 +2,7 @@
 use super::*;
 #[path = "mac/panel.rs"]
 mod panel;
-use crate::pipeline::{Frame, serial};
+use crate::pipeline::serial;
 pub use panel::{NativePanel, PanelEvent, panel_events};
 use std::{
     collections::HashMap,
@@ -269,7 +269,7 @@ pub struct Snapshot {
     subscription: Subscription,
     width: u32,
     height: u32,
-    buffer: std::cell::RefCell<Vec<u8>>,
+    buffer: Vec<u8>,
 }
 impl Snapshot {
     pub fn new(s: &Source, fps: u32) -> Result<Self, String> {
@@ -281,22 +281,21 @@ impl Snapshot {
             subscription: Subscription::new(s, 0, fps, None)?,
             width: s.width,
             height: s.height,
-            buffer: std::cell::RefCell::new(vec![0; len as usize * 4]),
+            buffer: vec![0; 16 + len as usize * 4],
         })
     }
-    pub fn frame(&self) -> Result<Option<Frame>, String> {
-        let mut pixels = self.buffer.borrow_mut();
-        // SAFETY: native copy checks capacity and finishes before returning.
+    pub fn packet(&mut self) -> Result<Option<Vec<u8>>, String> {
+        // Reserve the protocol header in the same allocation as the native readback.
+        // No intermediate Arc or row-by-row copy for an unscaled editor snapshot.
+        let pixels = self.buffer.get_mut(16..).ok_or("快照已取出")?;
+        // SAFETY: native copy checks the payload capacity and finishes synchronously.
         match unsafe { eve_pixels(self.subscription.0, pixels.as_mut_ptr(), pixels.len()) } {
             0 => Ok(None),
-            1 => Ok(Some(Frame {
-                seq: serial(),
-                width: self.width,
-                height: self.height,
-                stride: self.width as usize * 4,
-                at: Instant::now(),
-                rgba: std::mem::take(&mut *pixels).into(),
-            })),
+            1 => {
+                let mut packet = std::mem::take(&mut self.buffer);
+                crate::pipeline::packet_header(&mut packet, serial(), self.width, self.height, 0);
+                Ok(Some(packet))
+            }
             _ => Err("快照失败，窗口尺寸或捕获状态已变化".into()),
         }
     }

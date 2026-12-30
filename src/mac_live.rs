@@ -111,8 +111,11 @@ fn check_capture(
         let s = &c.source;
         let token = Desktop::preview_token(s);
         let started = Instant::now();
-        let ok = commands::snapshot(state, &s.id, &c.id, Duration::from_secs(4))
-            .is_ok_and(|v| v.len() == 16 + s.width as usize * s.height as usize * 4);
+        let ok = commands::snapshot(state, &s.id, &c.id, Duration::from_secs(4)).is_ok_and(|v| {
+            v.len() == 16 + s.width as usize * s.height as usize * 4
+                && v[4..8] == s.width.to_le_bytes()
+                && v[8..12] == s.height.to_le_bytes()
+        });
         verified &= ok;
         record(format!(
             "snapshot={i} ok={ok} ms={}",
