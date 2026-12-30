@@ -1,3 +1,18 @@
+// Match Tao's physical origin using the same display's backing scale.
+bool eve_display_uuid(double x, double y, uint8_t *out) {
+    CGDirectDisplayID display;
+    uint32_t count = 0;
+    if (CGGetDisplaysWithPoint(CGPointMake(x, y), 1, &display, &count) != kCGErrorSuccess || !count)
+        return false;
+    CFUUIDRef uuid = CGDisplayCreateUUIDFromDisplayID(display);
+    if (!uuid)
+        return false;
+    CFUUIDBytes bytes = CFUUIDGetUUIDBytes(uuid);
+    CFRelease(uuid);
+    memcpy(out, &bytes, sizeof(bytes));
+    return true;
+}
+
 // All panel ownership and event handling stays on AppKit's main queue.
 // The callback copies scalar values only; Rust handles actions off this queue.
 typedef void (*PanelAction)(intptr_t, int64_t, int, int, int, double);
@@ -13,7 +28,7 @@ typedef void (*PanelAction)(intptr_t, int64_t, int, int, int, double);
 static NSMutableDictionary<NSNumber *, EvePanel *> *panels;
 enum { PanelLocked = 1, PanelROI = 2, LockExplicit = 4, UnlockExplicit = 8 };
 enum { SelectGame = 1, MovePanel, ResizePanel, UnlockPanel, LockPanel, InheritPanel, HidePanel,
-       ResetPanel, EditPanel };
+       ResetPanel, EditPanel, BlockedDrag, BlockedResize };
 static NSRect panelFrame(int x, int y, int w, int h, double scale) {
     return NSMakeRect(x / scale, NSMaxY(NSScreen.screens.firstObject.frame) - (y + (double)h) / scale,
                       w / scale, h / scale);
@@ -31,41 +46,37 @@ static NSRect panelFrame(int x, int y, int w, int h, double scale) {
     if (p.actionSink && p.visible && p.source && p.source == _pressedSource)
         p.actionSink((intptr_t)(__bridge void *)p, p.source, op, x, y, p.backingScaleFactor);
 }
-- (void)mouseDown:(NSEvent *)event {
+- (void)beginAt:(NSPoint)point {
     EvePanel *p = (EvePanel *)self.window;
-    if (event.modifierFlags & NSEventModifierFlagControl) {
-        [self rightMouseDown:event];
-        return;
-    }
     _pressedSource = p.source;
     _pressed = YES;
     _moving = NO;
-    _start = NSEvent.mouseLocation;
+    _start = point;
     _origin = p.frame.origin;
     _resizing = !(p.flags & (PanelROI | PanelLocked)) &&
-                event.locationInWindow.x >= self.bounds.size.width - 14;
+                point.x >= NSMaxX(p.frame) - 14;
 }
-- (void)mouseDragged:(NSEvent *)event {
+- (void)dragTo:(NSPoint)point {
     EvePanel *p = (EvePanel *)self.window;
     if (!_pressed || _pressedSource != p.source || (p.flags & PanelLocked) || _resizing)
         return;
-    NSPoint point = NSEvent.mouseLocation;
     CGFloat dx = point.x - _start.x, dy = point.y - _start.y;
     if (!_moving && hypot(dx, dy) < 4)
         return;
     _moving = YES;
     [p setFrameOrigin:NSMakePoint(_origin.x + dx, _origin.y + dy)];
 }
-- (void)mouseUp:(NSEvent *)event {
+- (void)endAt:(NSPoint)point {
     if (!_pressed)
         return;
     _pressed = NO;
     EvePanel *p = (EvePanel *)self.window;
-    NSPoint point = NSEvent.mouseLocation;
     CGFloat dx = point.x - _start.x, dy = point.y - _start.y;
     if (!_moving && hypot(dx, dy) < 4)
         [self send:SelectGame x:0 y:0];
-    else if (!(p.flags & PanelLocked)) {
+    else if (p.flags & PanelLocked) {
+        [self send:(_start.x >= NSMaxX(p.frame) - 14 ? BlockedResize : BlockedDrag) x:0 y:0];
+    } else {
         if (_resizing)
             [self send:ResizePanel x:lround(dx) y:0];
         else {
@@ -76,6 +87,14 @@ static NSRect panelFrame(int x, int y, int w, int h, double scale) {
         }
     }
 }
+- (void)mouseDown:(NSEvent *)event {
+    if (event.modifierFlags & NSEventModifierFlagControl)
+        [self rightMouseDown:event];
+    else
+        [self beginAt:[self.window convertPointToScreen:event.locationInWindow]];
+}
+- (void)mouseDragged:(NSEvent *)event { [self dragTo:NSEvent.mouseLocation]; }
+- (void)mouseUp:(NSEvent *)event { [self endAt:NSEvent.mouseLocation]; }
 - (void)choose:(NSMenuItem *)item {
     [self send:(int)item.tag x:0 y:0];
 }
@@ -126,7 +145,8 @@ intptr_t eve_panel_create(PanelAction callback) {
           NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorCanJoinAllApplications |
           NSWindowCollectionBehaviorIgnoresCycle;
       p.actionSink = callback;
-      p.title = @"EVE · Preview";
+      static NSUInteger sequence;
+      p.title = [NSString stringWithFormat:@"EVE · Preview %lu", (unsigned long)++sequence];
       EveInput *v = [[EveInput alloc] initWithFrame:p.contentView.bounds];
       v.wantsLayer = YES;
       p.contentView = v;

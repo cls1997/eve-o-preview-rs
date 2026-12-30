@@ -34,6 +34,8 @@ extern "C" fn on_action(id: isize, source: isize, code: i32, x: i32, y: i32, sca
         7 => "hide",
         8 => "reset",
         9 => "editor",
+        10 => "blocked_drag",
+        11 => "blocked_resize",
         _ => return,
     };
     if let Some(events) = EVENTS.get() {
@@ -83,6 +85,10 @@ impl NativePanel {
         let top = v.settings.preview.always_on_top;
         let style = (source, flags, rgb, top);
         if self.style != Some(style) {
+            super::interaction::record(format_args!(
+                "style source={source} active={} locked={} top={top}",
+                v.active, v.locked
+            ));
             // SAFETY: all inputs are scalar values, the ID is checked on the main queue.
             unsafe { eve_panel_style(self.id, source, flags, rgb, top) }
             self.style = Some(style);

@@ -42,6 +42,22 @@ open "$app"
 
 点击与快捷键已在工作线程提交切换。开发机上一次原生全屏实测中，观察到前台进程和确认窗口焦点的中位耗时分别为 72 和 463 毫秒。提前返回只会缩短调用等待，无法证明游戏窗口更快取得焦点。继续串行校验单一目标并按真实前台更新高亮，不引入 System Events 或额外权限。观察到目标进程已退到后台时停止补发激活。
 
+## 双屏布局和交互诊断
+
+拖动浮窗后，布局中的 `monitor` 使用 `mac:` 加显示器 UUID 的 32 位十六进制表示。恢复时按此标识找屏，显示器未连接时暂用第一块屏幕。旧版 `Monitor #型号` 仍按原顺序匹配，同型号旧记录不能还原具体屏幕。将浮窗拖到目标屏一次即可更新。不要手动填写或公开设备标识。
+
+调试版可在普通版退出后启用交互日志。普通版使用现有配置，测试前先备份。不要同时启动另一个实例。
+
+```sh
+open --env EVE_MAC_INTERACTION=1 "target/debug/bundle/macos/EVE-O Preview RS.app"
+```
+
+每次启用时重建 `~/Library/Application Support/io.eveopreview.rs/interaction.log`。时间为启动后的毫秒数，`source` 是运行时窗口编号。记录不含角色名、具体键值或画面。普通启动不写该日志。
+
+- 对照 `hotkey`、`switch`、`foreground` 与 `style`，分别判断全局键回调、切换请求结果、实际前台和高亮状态。回调到达不代表目标获焦。
+- 对照 `panel` 的移动、缩放、锁定拦截与 `frame` 的布局目标。后者使用桌面物理像素，还需核对实际窗口位置和保存结果。队列满时记录可丢弃，缺少日志不能独立证明插件或程序失效。
+- 原生检查直接调用测试浮窗的手势处理函数，不向其他应用发送事件。启动检查用真实屏幕列表做布局序列化、逆序恢复和旧标识回退。两项都不能替代 EVE 实机拖放和重启复测。
+
 ## 自动检查
 
 在项目根目录执行。启动检查使用临时配置，约 6 秒后自动退出。检查面板是否调用后端、无游戏窗口时是否没有捕获流，以及是否出现应用错误。
@@ -50,8 +66,9 @@ open "$app"
 cargo fmt --check
 cargo clippy --locked --features custom-protocol --all-targets -- -D warnings
 cargo test --locked --features custom-protocol
-EVE_MAC_SMOKE=1 "target/debug/bundle/macos/EVE-O Preview RS.app/Contents/MacOS/eve-o-preview-rs"
-xcrun clang -fobjc-arc -fmodules -Wall -Werror -O2 src/platform/mac/Smoke.m -framework AppKit -framework ApplicationServices -framework CoreImage -framework CoreMedia -framework CoreVideo -framework ScreenCaptureKit -framework Metal -framework QuartzCore -o target/mac-smoke
+open -W --env EVE_MAC_SMOKE=1 --stderr "$PWD/target/launch-smoke.log" "target/debug/bundle/macos/EVE-O Preview RS.app"
+grep -E 'displays=|panel_calls=' target/launch-smoke.log
+xcrun clang -fobjc-arc -fmodules -Wall -Werror -O2 src/platform/mac/Smoke.m -framework AppKit -framework ApplicationServices -framework CoreImage -framework CoreMedia -framework CoreVideo -framework ScreenCaptureKit -framework Metal -framework QuartzCore -framework CoreGraphics -o target/mac-smoke
 target/mac-smoke
 ```
 

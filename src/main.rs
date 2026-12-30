@@ -69,6 +69,15 @@ fn main() {
                         return;
                     }
                     if let Some(id) = action {
+                        #[cfg(target_os = "macos")]
+                        {
+                            let op = match id.split(':').next().unwrap_or_default() {
+                                k @ ("next" | "previous" | "account" | "pause" | "lock"
+                                | "toggle") => k,
+                                _ => "direct",
+                            };
+                            platform::interaction::record(format_args!("hotkey op={op}"));
+                        }
                         std::thread::spawn(move || s.dispatch(&id));
                     }
                 })
@@ -93,6 +102,8 @@ fn main() {
             let mut path = app.path().document_dir()?.join("EVE-O Preview RS");
             #[cfg(target_os = "macos")]
             let mut path = app.path().app_config_dir()?;
+            #[cfg(target_os = "macos")]
+            platform::interaction::init(&path)?;
             if cfg!(feature = "simulator") {
                 path = app.path().app_config_dir()?.join("simulation");
             }
@@ -104,6 +115,7 @@ fn main() {
             }
             #[cfg(all(debug_assertions, target_os = "macos"))]
             if std::env::var_os("EVE_MAC_SMOKE").is_some() {
+                let displays_ok = platform::interaction::check_displays(app.available_monitors()?);
                 let isolated = tempfile::tempdir()?;
                 path = isolated.path().into();
                 app.manage(isolated);
@@ -121,7 +133,8 @@ fn main() {
                             platform::permissions(),
                             !m.error.is_empty()
                         );
-                        calls > 0
+                        displays_ok
+                            && calls > 0
                             && m.error.is_empty()
                             && (!m.clients.is_empty() || m.captures.is_empty())
                     };

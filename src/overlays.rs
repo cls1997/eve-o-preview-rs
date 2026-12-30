@@ -108,6 +108,9 @@ pub fn desired(
     result
 }
 pub fn monitor_name(m: &Monitor) -> String {
+    #[cfg(target_os = "macos")]
+    return interaction::display_key(m);
+    #[cfg(windows)]
     m.name().cloned().unwrap_or_default()
 }
 pub fn extent(v: &View, d: f64) -> [i32; 3] {
@@ -290,7 +293,8 @@ impl Host {
         &mut self,
         v: &View,
         s: &Source,
-        monitors: &[Monitor],
+        #[cfg(windows)] monitors: &[Monitor],
+        #[cfg(target_os = "macos")] monitors: &[interaction::Display],
         menu: bool,
     ) -> Result<(), String> {
         #[cfg(target_os = "macos")]
@@ -312,6 +316,9 @@ impl Host {
             self.thumb.take();
             return Ok(());
         }
+        #[cfg(target_os = "macos")]
+        let m = interaction::resolve(monitors, &v.layout.monitor).ok_or("无显示器")?;
+        #[cfg(windows)]
         let m = monitors
             .iter()
             .find(|m| monitor_name(m) == v.layout.monitor)
@@ -340,6 +347,11 @@ impl Host {
                 .map_err(|e| e.to_string())?;
             #[cfg(target_os = "macos")]
             win.frame(geometry, d);
+            #[cfg(target_os = "macos")]
+            interaction::record(format_args!(
+                "frame source={} x={x} y={y} w={w} h={h} scale={d} locked={}",
+                s.handle, v.locked
+            ));
         }
         #[cfg(target_os = "macos")]
         win.decorate(s.handle, v);

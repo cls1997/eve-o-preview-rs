@@ -1,6 +1,9 @@
 #[cfg(target_os = "macos")]
 mod instance;
 #[cfg(target_os = "macos")]
+#[path = "mac/interaction.rs"]
+pub mod interaction;
+#[cfg(target_os = "macos")]
 mod macos;
 #[cfg(windows)]
 use crate::pipeline::Slot;

@@ -1,10 +1,12 @@
 // Run as a separate command-line target. Uses synthetic pixels only.
 #import "Eve.m"
 #import <assert.h>
-static int lastAction;
+static int lastAction, lastX, lastY;
 static void testPanelAction(intptr_t panel, int64_t source, int op, int x, int y, double scale) {
     assert(panel && source == 123 && scale > 0);
     lastAction = op;
+    lastX = x;
+    lastY = y;
 }
 
 int main(void) {
@@ -38,6 +40,27 @@ int main(void) {
         [NSApplication sharedApplication];
         intptr_t panelID = eve_panel_create(testPanelAction);
         EvePanel *native = panels[@(panelID)];
+        for (NSScreen *screen in NSScreen.screens) {
+            CGDirectDisplayID display = [screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
+            CGRect bounds = CGDisplayBounds(display);
+            double scale = screen.backingScaleFactor;
+            int rect[] = { lround((CGRectGetMinX(bounds) + 48) * scale),
+                           lround((CGRectGetMinY(bounds) + 80) * scale),
+                           lround(320 * scale), lround(176 * scale) };
+            eve_panel_frame(panelID, rect, scale);
+            assert(NSEqualRects(native.frame, panelFrame(rect[0], rect[1], rect[2], rect[3], scale)));
+            assert([native.screen isEqual:screen]);
+            uint8_t actual[16];
+            assert(eve_display_uuid(CGRectGetMidX(bounds), CGRectGetMidY(bounds), actual));
+            CFUUIDRef expected = CGDisplayCreateUUIDFromDisplayID(display);
+            assert(expected);
+            CFUUIDBytes bytes = CFUUIDGetUUIDBytes(expected);
+            CFRelease(expected);
+            assert(!memcmp(actual, &bytes, sizeof(bytes)));
+        }
+        intptr_t second = eve_panel_create(testPanelAction);
+        assert(![native.title isEqual:panels[@(second)].title]);
+        eve_panel_close(second);
         assert(native && !native.canBecomeKeyWindow && !native.canBecomeMainWindow);
         int frame[] = {40, 80, 480, 264};
         eve_panel_frame(panelID, frame, 2);
@@ -51,9 +74,42 @@ int main(void) {
         input.pressedSource = 123;
         [input choose:[menu itemWithTag:UnlockPanel]];
         assert(lastAction == UnlockPanel);
+        // Exercise the native gesture handlers directly, without posting system input.
+        NSRect before = native.frame;
+        NSPoint center = NSMakePoint(NSMidX(before), NSMidY(before));
+        NSPoint edge = NSMakePoint(NSMaxX(before) - 2, center.y);
+        NSPoint wider = NSMakePoint(edge.x + 52, edge.y);
+        [input beginAt:center];
+        [input dragTo:wider];
+        [input endAt:wider];
+        assert(lastAction == BlockedDrag && NSEqualRects(before, native.frame));
+        [input beginAt:edge];
+        [input endAt:wider];
+        assert(lastAction == BlockedResize && NSEqualRects(before, native.frame));
+        [input beginAt:center];
+        [input endAt:center];
+        assert(lastAction == SelectGame);
+        eve_panel_style(panelID, 123, UnlockExplicit, 0x22c55e, true);
+        [input beginAt:edge];
+        [input dragTo:wider];
+        [input endAt:wider];
+        assert(lastAction == ResizePanel && lastX == 52);
+        for (NSScreen *screen in NSScreen.screens.reverseObjectEnumerator) {
+            NSPoint from = NSMakePoint(NSMidX(native.frame), NSMidY(native.frame));
+            NSPoint to = NSMakePoint(NSMidX(screen.frame), NSMidY(screen.frame));
+            [input beginAt:from];
+            [input dragTo:to];
+            [input endAt:to];
+            assert(lastAction == MovePanel && [native.screen isEqual:screen]);
+            assert(lastX == lround(NSMinX(native.frame) * screen.backingScaleFactor));
+            assert(lastY == lround((NSMaxY(NSScreen.screens.firstObject.frame) -
+                                    NSMaxY(native.frame)) * screen.backingScaleFactor));
+        }
+        printf("native gesture checks: %lu screens, move/resize/lock/click OK\n",
+               (unsigned long)NSScreen.screens.count);
         eve_panel_style(panelID, 456, PanelROI, 0x202c37, false);
         [input choose:[menu itemWithTag:HidePanel]];
-        assert(lastAction == UnlockPanel && ![input.panelMenu itemWithTag:EditPanel]);
+        assert(lastAction == MovePanel && ![input.panelMenu itemWithTag:EditPanel]);
         eve_panel_close(panelID);
         assert(!panels[@(panelID)] && !native.visible);
         NSWindow *host = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 320, 200)

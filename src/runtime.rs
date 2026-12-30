@@ -169,7 +169,7 @@ fn panel_action(
     app: &AppHandle,
     state: &State,
     hosts: &mut HashMap<String, Host>,
-    monitors: &[tauri::Monitor],
+    monitors: &[interaction::Display],
     event: PanelEvent,
 ) -> Result<(), String> {
     let Some((label, host)) = hosts
@@ -192,7 +192,12 @@ fn panel_action(
         };
         (v.clone(), c.source.clone())
     };
+    interaction::record(format_args!(
+        "panel source={} op={} x={} y={} locked={}",
+        event.source, event.op, event.x, event.y, view.locked
+    ));
     match event.op {
+        "blocked_drag" | "blocked_resize" => Ok(()),
         "activate" => {
             let state = state.clone();
             std::thread::spawn(move || {
@@ -231,7 +236,7 @@ fn panel_action(
                 .map(|(_, r)| *r)
                 .collect();
             let mut layout = view.layout.clone();
-            layout.monitor = monitor_name(monitor);
+            layout.monitor = monitor.key.clone();
             [layout.x, layout.y] = snap(
                 &view.settings.layout,
                 d,
@@ -253,6 +258,8 @@ pub fn run(app: AppHandle, state: State) {
     let mut monitors = vec![];
     #[cfg(target_os = "macos")]
     let mut can_check_focus = false;
+    #[cfg(target_os = "macos")]
+    let mut previous_front = None;
     while !state.stop.load(Ordering::Relaxed) {
         #[cfg(target_os = "macos")]
         for event in events.try_iter() {
@@ -274,7 +281,19 @@ pub fn run(app: AppHandle, state: State) {
                     model.error = error;
                 }
             }
-            monitors = app.available_monitors().unwrap_or_default();
+            #[cfg(windows)]
+            {
+                monitors = app.available_monitors().unwrap_or_default();
+            }
+            #[cfg(target_os = "macos")]
+            {
+                monitors = app
+                    .available_monitors()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(interaction::Display::from)
+                    .collect();
+            }
             let mut m = state.data.lock();
             let prev = m.config.roster.characters.len();
             let Model { config, manual, .. } = &mut *m;
@@ -296,6 +315,11 @@ pub fn run(app: AppHandle, state: State) {
             m.changed();
         }
         let (fg, ours) = Desktop::foreground();
+        #[cfg(target_os = "macos")]
+        if previous_front != Some(fg) {
+            interaction::record(format_args!("foreground source={fg} ours={ours}"));
+            previous_front = Some(fg);
+        }
         let (views, clients, menus) = {
             let mut m = state.data.lock();
             m.active = m

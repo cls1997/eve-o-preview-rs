@@ -106,7 +106,18 @@ pub fn members(list: &[Client], group: &Group) -> Vec<Client> {
         .collect()
 }
 pub fn activate(list: &[Client], id: &str, active: &str) -> Result<(), String> {
-    Desktop::activate(&target(list, id, active)?.source)
+    let source = &target(list, id, active)?.source;
+    #[cfg(target_os = "macos")]
+    let start = std::time::Instant::now();
+    let result = Desktop::activate(source);
+    #[cfg(target_os = "macos")]
+    crate::platform::interaction::record(format_args!(
+        "switch source={} confirmed={} elapsed_ms={}",
+        source.handle,
+        result.is_ok(),
+        start.elapsed().as_millis()
+    ));
+    result
 }
 pub(crate) fn target<'a>(list: &'a [Client], id: &str, active: &str) -> Result<&'a Client, String> {
     let eligible: Vec<_> = list.iter().filter(|c| !c.conflict).collect();
