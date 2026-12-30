@@ -1,6 +1,8 @@
 import { planAccountMerge, type Addition } from "./accountMerge";
 import { shortcutLabel } from "./shortcut";
 import { ShortcutButton } from "./ShortcutButton";
+import { useUpdates } from "./updates";
+import { version } from "../../tauri.conf.json";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -616,6 +618,7 @@ function Settings({ m, app }: { m: Model; app: boolean }) {
 	);
 }
 export default function App() {
+	const updates = useUpdates();
 	const { model: m, page, message } = useApp();
 	useEffect(() => {
 		const read = () => refresh().catch(report);
@@ -675,7 +678,9 @@ export default function App() {
 					onClick={() => useApp.setState({ page: 7 })}
 				>
 					<Settings2 size={16} />
-					应用设置<span className="count">0.2.0</span>
+					应用设置<span className={updates.version ? "warning" : "count"}>
+						{updates.version ? "有新版" : version}
+					</span>
 				</button>
 			</aside>
 			<main key={page}>
@@ -745,6 +750,18 @@ export default function App() {
 						</div>
 					)}
 				</header>
+				{page === 7 && (
+					<section className="panel line setting">
+						<strong>版本 {version}</strong>
+						<span className="grow" role="status">{updates.status}</span>
+						<Button disabled={updates.busy} onClick={updates.check}>检查更新</Button>
+						{updates.version && (
+							<Button variant="primary" disabled={updates.busy} onClick={updates.install}>
+								安装 {updates.version}
+							</Button>
+						)}
+					</section>
+				)}
 				{page === 8 ? (
 					<Registry m={m} />
 				) : page === 9 ? (

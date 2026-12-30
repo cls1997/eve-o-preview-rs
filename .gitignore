@@ -38,6 +38,7 @@ dashboard.toml
 *.pem
 *.pfx
 *.p12
+*.key
 
 # 本地测试、诊断与截图
 .bench/

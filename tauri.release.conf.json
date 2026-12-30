@@ -1,0 +1,11 @@
+{
+  "build": {
+    "beforeBuildCommand": {
+      "script": "pnpm build",
+      "cwd": "frontend"
+    }
+  },
+  "bundle": {
+    "createUpdaterArtifacts": true
+  }
+}

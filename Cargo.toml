@@ -27,6 +27,7 @@ parking_lot = "0.12"
 tokio = { version = "1", features = ["rt-multi-thread", "process", "time", "io-util", "net"] }
 png = "0.18"
 base64 = "0.21"
+tauri-plugin-updater = "2"
 
 [target.'cfg(windows)'.dependencies]
 windows-capture = "2"
@@ -42,6 +43,9 @@ windows-sys = { version = "0.61", features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_System_LibraryLoader",
 ] }
+
+[dev-dependencies]
+minisign-verify = "0.3"
 
 [profile.dev]
 debug = 0

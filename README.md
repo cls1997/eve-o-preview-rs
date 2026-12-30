@@ -48,7 +48,15 @@
 
 预览和 ROI 浮窗由 DWM 显示。只有获取快照或检测需要像素时才启动 WGC，设置中的 5–15 FPS 仅限制 WGC 采样。主程序在内存中处理图像，外部检测器会收到关联区域的图像，并以当前用户的权限运行。提交问题时请隐去角色名、本机路径和截图中的私人信息。
 
+## 自动更新
+
+正式版启动时会在后台检查 GitHub Releases 的最新稳定版。侧栏出现「有新版」后，打开「应用设置」即可安装，也可手动检查。请先保存设置。确认安装后，工具会重新核对版本，下载并验证安装包签名，退出预览工具并启动 Windows 安装程序。检查失败不影响预览。
+
+尚未包含更新功能的旧版本需手动安装一次。直接运行独立 EXE 的用户请注意，更新会运行 NSIS 安装程序。首次发布见[发布说明](docs/release.md)。
+
 ## 开发与构建
+
+[GitHub Actions](.github/workflows/ci.yml) 在推送到 `main`、向 `main` 提交或更新 PR 时运行，也可手动触发。Windows x64 任务检查前端、Rust 和 Python Mock，并测试 Rust 与 Mock 的通信。只有推送稳定版标签才会触发签名打包和创建发布草稿。实机抓窗和切窗仍需单独验收。
 
 在 Windows x64 上准备 Node.js、pnpm、Rust MSVC 工具链、Visual Studio C++ 构建工具、Windows SDK 和 WebView2 Runtime。以下命令均在仓库根目录执行。
 

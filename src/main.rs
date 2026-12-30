@@ -11,6 +11,7 @@ mod pipeline;
 mod platform;
 mod runtime;
 mod storage;
+mod updates;
 use runtime::{Shared, State};
 use tauri::{Manager, menu::MenuBuilder, tray::TrayIconBuilder};
 use tauri_plugin_global_shortcut::{Builder, GlobalShortcutExt, ShortcutState};
@@ -51,6 +52,8 @@ fn main() {
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
+            updates::check_update,
+            updates::install_update,
             commands::record_shortcut,
             commands::stop_recording,
             commands::status,
@@ -64,6 +67,8 @@ fn main() {
             commands::overlay_action
         ])
         .setup(|app| {
+            app.handle()
+                .plugin(tauri_plugin_updater::Builder::new().build())?;
             let mut path = app.path().document_dir()?.join("EVE-O Preview RS");
             if cfg!(feature = "simulator") {
                 path = app.path().app_config_dir()?.join("simulation");
@@ -169,17 +174,21 @@ fn main() {
         .expect("启动失败");
     app.run(|app, event| {
         if let tauri::RunEvent::ExitRequested { .. } = event {
-            let s = app.state::<State>();
-            s.stop.store(true, std::sync::atomic::Ordering::Relaxed);
-            if let Some(worker) = app
-                .state::<parking_lot::Mutex<Option<std::thread::JoinHandle<()>>>>()
-                .lock()
-                .take()
-            {
-                let _ = worker.join();
-            }
-            s.flush(true);
-            let _ = app.global_shortcut().unregister_all();
+            shutdown(app);
         }
     });
+}
+
+fn shutdown(app: &tauri::AppHandle) {
+    let s = app.state::<State>();
+    s.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    if let Some(worker) = app
+        .state::<parking_lot::Mutex<Option<std::thread::JoinHandle<()>>>>()
+        .lock()
+        .take()
+    {
+        let _ = worker.join();
+    }
+    s.flush(true);
+    let _ = app.global_shortcut().unregister_all();
 }
